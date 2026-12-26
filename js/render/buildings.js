@@ -333,10 +333,7 @@ export function createBuildings(ctx, { sx = 1 } = {}) {
 
   function flush() {
     for (const [, g] of groups) {
-      const mesh = ctx.inst(g.geo, g.mat, g.ms, { cast: g.geo !== YARD });
-      if (g.geo === YARD) mesh.receiveShadow = true;
-      mesh.castShadow = g.geo !== YARD; if (g.geo !== YARD) mesh.receiveShadow = true;
-      g.cs.forEach((c, i) => mesh.setColorAt(i, c || white)); if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      ctx.inst(g.geo, g.mat, g.ms, { cast: g.geo !== YARD, receive: true, colors: g.cs.map((c) => c || white) });
     }
   }
   return { spec, add, flush, ST };

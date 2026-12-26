@@ -79,12 +79,27 @@ export class Game {
     const dpr = window.devicePixelRatio || 1;
     this.renderer.setPixelRatio(q === 'low' ? 1 : q === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2));
     this.renderer.shadowMap.enabled = q !== 'low';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.basePR = this.renderer.getPixelRatio(); this.dynPR = this.basePR; this.ftAvg = 16.7; this.dynCool = 90;
     this.post?.setQuality(q);
     this.resize();
   }
+  // adaptive resolution: if frames run long, render fewer pixels (the canvas stays full-size); creep back up when there is headroom
+  adaptRes(dt) {
+    if (this.settings.quality === 'low' || document.hidden || !this.basePR) return;
+    if (this.mode !== 'race' && !this.race) return;
+    this.ftAvg += (Math.min(dt, 0.1) * 1000 - this.ftAvg) * 0.06;
+    if (--this.dynCool > 0) return;
+    const lo = Math.max(0.6, this.basePR * 0.55);
+    let pr = this.dynPR;
+    if (this.ftAvg > 19.5 && pr > lo + 0.01) pr = Math.max(lo, pr - 0.15);
+    else if (this.ftAvg < 13.5 && pr < this.basePR - 0.01) pr = Math.min(this.basePR, pr + 0.1);
+    if (pr !== this.dynPR) { this.dynPR = pr; this.dynCool = 60; this.resize(); }
+    else this.dynCool = 20;
+  }
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+    if (this.dynPR) this.renderer.setPixelRatio(this.dynPR);
     this.renderer.setSize(w, h, false);
     this.post?.setSize(w, h, this.renderer.getPixelRatio());
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -309,6 +324,7 @@ export class Game {
     this.raf = requestAnimationFrame(this.loop);
     let dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
     if (!this.scene) return;
+    this.adaptRes(dt);
     const t = now / 1000;
     if (this.mode === 'garage') { this.updateGarage(dt, t); this.post.render(this.scene, this.camera, dt); return; }
     if (this.replay) { this.replayTick(dt, t); return; }
@@ -674,7 +690,7 @@ export class Game {
     let dist = M.dist + ease * 1.5 + c.kick * 1.1 - (c.accel < -8 ? 0.5 : 0), height = M.height - ease * 0.55 + (c.accel < -8 ? 0.15 : 0), lookAhead = M.look;
     let fov = M.fov + ease * 13 + c.kick * 8 + (k.driftState === 2 ? 2 : 0);
     if (!c.init) { c.yaw = kh; c.pos.set(kp.x - fwdX * dist, height, kp.z - fwdZ * dist); c.fov = fov; c.init = true; c.roll = 0; }
-    c.yaw += wrapPi(targetYaw - c.yaw) * damp(look ? 14 : 9, D);
+    c.yaw += wrapPi(targetYaw - c.yaw) * damp(look ? 14 : 13, D);
     let yawView = c.yaw + this.orbit.yaw, extra = 0;
     if (this.mode === 'race' && race.state === 'countdown') {
       const u = clamp(-race.time / COUNTDOWN, 0, 1), e = smoothstep(0, 1, u);
@@ -685,7 +701,7 @@ export class Game {
     const d = look ? 6.5 : dist;
     const tx = kp.x - Math.sin(yawView + extra) * d, tz = kp.z - Math.cos(yawView + extra) * d;
     const ty = height + kp.y * 0.5 + this.orbit.pitch * 9 + (M.name === 'Overhead' ? 0 : 0);
-    const rate = c.skip ? 99 : 16;
+    const rate = c.skip ? 99 : 22;
     c.pos.x += (tx - c.pos.x) * damp(rate, D); c.pos.z += (tz - c.pos.z) * damp(rate, D); c.pos.y += (ty - c.pos.y) * damp(6, D);
     // never let the lag arm get closer than 70% of the target distance (stops the car swallowing the camera)
     { const dx = c.pos.x - kp.x, dz = c.pos.z - kp.z, hd = Math.hypot(dx, dz), mn = d * 0.7; if (hd < mn && hd > 1e-3) { c.pos.x = kp.x + dx / hd * mn; c.pos.z = kp.z + dz / hd * mn; } }

@@ -11,6 +11,7 @@ const DRIFT_TIERS = [
   { at: 2.2, time: 1.05, power: 0.38 },
   { at: 3.6, time: 1.6, power: 0.46 },
 ];
+const BOOST_SCALE = 0.68;
 const GEAR_TOP = [0.26, 0.45, 0.64, 0.83, 1.0];
 const TAU = Math.PI * 2;
 export const JUMP = { vy: 11.5, g: 24, cd: 2.0, flipRate: 10.5 };
@@ -199,6 +200,7 @@ export class Race {
   }
 
   boost(k, time, power) {
+    power *= BOOST_SCALE;   // boosts used to out-run what the tyres and steering could handle
     if (k.boostT < time || k.boostPow < power) { k.boostT = Math.max(k.boostT, time); k.boostPow = Math.max(k.boostPow, power); }
     this.emit('boost', { id: k.id, power });
   }
@@ -321,7 +323,7 @@ export class Race {
       if (k.draft >= 1 && !k.draftArmed) { k.draftArmed = true; if (k.isPlayer) this.emit('draft-full', { id: k.id }); }
       if (!inDraft && k.draftArmed && k.draft < 0.88) { k.draftArmed = false; this.boost(k, 1.0, 0.16); k.stats.slingshots++; this.emit('slingshot', { id: k.id }); }
     }
-    const vmaxEff = P.vmax * surfSpeed * (1 + k.boostPow + 0.05 * k.draft) * (k.isPlayer ? 1 : rubber * (k.speedMul ?? 1));
+    const vmaxEff = P.vmax * surfSpeed * (1 + k.boostPow * Math.min(1, k.boostT / 0.4) + 0.05 * k.draft) * (k.isPlayer ? 1 : rubber * (k.speedMul ?? 1));
 
     const fx = Math.sin(k.h), fz = Math.cos(k.h);
     let vf = k.vx * fx + k.vz * fz;
@@ -331,7 +333,7 @@ export class Race {
     if (k.air) { thr = 0; brk = 0; }
     const gm = this.gearbox(k, vf, thr, dt, vmaxEff, inp);
     if (thr > 0 && vf < vmaxEff) a += P.accel * thr * gm * (1 - Math.pow(Math.max(vf, 0) / vmaxEff, 2));
-    if (k.boostT > 0) a += 54 * (vf < vmaxEff ? 1 : 0);
+    if (k.boostT > 0) a += 36 * (vf < vmaxEff ? 1 : 0);
     // progressive braking: the pedal ramps in (about 0.15 s to full), and the bite grows with speed (aero drag + load transfer)
     k.brakeP += (brk - k.brakeP) * damp(brk > k.brakeP ? 7 : 18, dt); if (k.brakeP < 0.01) k.brakeP = 0;
     if (brk > 0 || k.brakeP > 0) {
@@ -370,13 +372,13 @@ export class Race {
 
     // --- steering: speed-sensitive, with yaw inertia; the tyres then decide where the kart actually goes
     const spr = clamp(sp / P.vmax, 0, 1.3);
-    const sRate = (Math.abs(steerIn) < Math.abs(k.steer) ? 1.5 : 1) * (9.5 - 4.5 * Math.min(spr, 1));
+    const sRate = (Math.abs(steerIn) < Math.abs(k.steer) ? 1.5 : 1) * (10.5 - 2.5 * Math.min(spr, 1));
     k.steer += (steerIn - k.steer) * damp(sRate, dt);
     const zoneSteer = zone ? zone.steer : 1;
     // grip budget (m/s^2) from surface, zone, braking load and boost
     let mu = SURF_MU[k.surface] * this.gripMul;
     if (zone) mu = Math.min(mu, ZONE_MU[k.zone]);
-    if (k.surface === 'road' && !zone && k.boostT > 0) mu *= 1.1;
+    if (k.surface === 'road' && !zone && k.boostT > 0) mu *= 1 + 0.9 * k.boostPow;
     const D0 = P.aLat * 1.12 * mu * (1 - 0.28 * k.brakeP * clamp(vf / 15, 0, 1)) * (1 + 0.3 * Math.min(spr, 1) * Math.min(spr, 1)); // aero downforce
     const drifting = k.driftState === 2;
     const dirSign = vf >= -0.5 ? 1 : -1;

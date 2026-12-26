@@ -492,12 +492,24 @@ export function buildWorld(track, { quality = 'high', renderer = null, tod = 'de
     THREE, track, rnd, group, quality, corr, bounds: bb, heightAt, waterLevel: T.water ? T.water.level : null, animators, sunDir: sdir,
     free(x, z, min = 6) { return track.distTo(x, z, min + 2) >= corr + min; },
     freeAbove(x, z, min = 6, minY = 0.3) { return this.free(x, z, min) && heightAt(x, z) > minY; },
+    // Instanced meshes are split into ~320 m cells so the GPU only draws (and shadows) what is near the camera.
     inst(geo, mat, matrices, o = {}) {
-      const m = new THREE.InstancedMesh(geo, mat, Math.max(1, matrices.length));
-      matrices.forEach((mm, i) => m.setMatrixAt(i, mm));
-      m.count = matrices.length; m.instanceMatrix.needsUpdate = true;
-      m.castShadow = !!o.cast; m.receiveShadow = !!o.receive; m.frustumCulled = false;
-      group.add(m); return m;
+      const CELL = 320, cells = new Map();
+      const big = matrices.length > 24;
+      matrices.forEach((mm, i) => {
+        const key = big ? Math.floor(mm.elements[12] / CELL) + ',' + Math.floor(mm.elements[14] / CELL) : '0';
+        let c = cells.get(key); if (!c) cells.set(key, c = []); c.push(i);
+      });
+      let first = null;
+      for (const idx of cells.values()) {
+        const m = new THREE.InstancedMesh(geo, mat, Math.max(1, idx.length));
+        idx.forEach((src, j) => { m.setMatrixAt(j, matrices[src]); if (o.colors) m.setColorAt(j, o.colors[src]); });
+        m.count = idx.length; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        m.castShadow = !!o.cast; m.receiveShadow = !!o.receive; m.frustumCulled = true;
+        m.computeBoundingSphere?.();
+        group.add(m); first = first || m;
+      }
+      return first;
     },
     scatter(count, { min = 8, max = 400, minY = -1e9, maxY = 1e9, attempts = 30, minGap = 0, along = null } = {}) {
       const out = []; const pts = [];

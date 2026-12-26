@@ -390,9 +390,7 @@ export const THEMES = {
       const nMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
       const np = ctx.along(70, { out: 16, jitter: 6 }).filter((p) => p.y > -0.5);
       const nm = np.map((p) => { const w = 4 + p.r * 9; return M(p.x, 8 + p.r * 22, p.z, Math.atan2(track.X[p.i] - p.x, track.Z[p.i] - p.z), [w, 0.8 + (p.r * 3.7 % 1) * 1.4, 1]); });
-      const nmesh = ctx.inst(nGeo, nMat, nm);
-      np.forEach((p, i) => nmesh.setColorAt(i, col(neonCols[i % neonCols.length])));
-      if (nmesh.instanceColor) nmesh.instanceColor.needsUpdate = true;
+      ctx.inst(nGeo, nMat, nm, { colors: np.map((p, i) => col(neonCols[i % neonCols.length])) });
       glowPoints(ctx, np.map((p) => [p.x, 8 + p.r * 22, p.z]), { size: 36, color: '#ff9ad8', opacity: 0.55 });
       // harbour: cranes, containers, ships
       place(ctx, P.crane(), m.vc, ctx.scatter(5, { min: 70, max: 240, minGap: 90, minY: -0.5 }), { s0: 1, s1: 1.3 });
