@@ -29,3 +29,18 @@ export function trackThumb(trackId, w = 480, h = 270) {
   const [sx0, sy0] = P(0); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(sx0, sy0, 6.5, 0, 7); g.fill(); g.strokeStyle = '#111'; g.lineWidth = 2; g.stroke();
   const url = cv.toDataURL('image/jpeg', 0.86); cache.set(key, url); return url;
 }
+
+// Map emblems: a bold flat badge per theme (used wherever a small map icon is needed).
+const EMBLEM = {
+  stadium: ['#ff9a3d', '<path d="M8 30h32M12 30V18l12-6 12 6v12M20 30v-8h8v8" />'],
+  desert: ['#ffb830', '<circle cx="34" cy="14" r="5"/><path d="M10 36h28M20 36V20M20 26h-5v-6M20 24h5v-5"/>'],
+  winter: ['#7fd4ff', '<path d="M24 8v32M10 16l28 16M10 32l28-16M20 10l4 4 4-4M20 38l4-4 4 4"/>'],
+  beach: ['#2ee0c8', '<path d="M6 34q6-6 12 0t12 0 12 0M26 30V14M26 14q-8-2-12 4M26 14q8-2 12 4M26 14q-3-5-9-5"/>'],
+  forest: ['#5fd16a', '<path d="M24 8l10 12h-6l8 10H12l8-10h-6zM24 30v8"/>'],
+  city: ['#ff4fa8', '<path d="M8 38V22h8v16M16 38V12h10v26M26 38V20h8v18M34 38V26h6v12M20 18h2M20 24h2M20 30h2"/>'],
+  town: ['#ffd21f', '<path d="M8 38h32M12 38V26h24v12M16 26v-4h16v4M24 22v-4M20 18a4 4 0 018 0M24 12v-3"/>'],
+};
+export function trackIcon(trackId, size = 44) {
+  const t = getTrack(trackId), [c, d] = EMBLEM[t.theme] || EMBLEM.stadium;
+  return `<svg class="temblem" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true"><path d="M6 6h36l0 28-18 9L6 34z" fill="#10131c" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/><g transform="translate(5 3) scale(.78)" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${d}</g></svg>`;
+}

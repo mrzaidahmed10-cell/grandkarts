@@ -95,6 +95,9 @@ r = await call('POST', '/api/signup', { username: 'poor', password: 'secret1' })
   ok('party join', r.status === 200 && r.body.party.players.length === 2 && r.body.party.players[1].team === 1 && !/[<>]/.test(r.body.party.players[1].name), JSON.stringify(r.body));
   r = await P(`/api/party/${code}/join`, { pid: 'guestpid2' }); ok('rejoin idempotent', r.status === 200 && r.body.party.players.length === 2);
   r = await P(`/api/party/${code}/update`, { pid: 'guestpid2', ready: true, vehicle: 'dart' }); ok('update ready/vehicle', r.body.party.players[1].ready && r.body.party.players[1].vehicle === 'dart');
+  r = await P(`/api/party/${code}/update`, { pid: 'hostpid1', track: 'iowacity', laps: 5, weather: 'snow' }); ok('host changes map/laps/weather', r.status === 200 && r.body.party.settings.track === 'iowacity' && r.body.party.settings.laps === 5 && r.body.party.settings.weather === 'snow', JSON.stringify(r.body));
+  r = await P(`/api/party/${code}/update`, { pid: 'guestpid2', track: 'dune' }); ok('guest cannot change map', r.status === 403);
+  r = await P(`/api/party/${code}/update`, { pid: 'hostpid1', track: 'nope' }); ok('unknown map rejected', r.status === 400);
   r = await P(`/api/party/${code}/update`, { pid: 'nobodyxx', ready: true }); ok('update by non-member 403', r.status === 403);
   r = await P(`/api/party/${code}/start`, { pid: 'guestpid2' }); ok('start by non-host rejected', r.status === 403);
   // team balance: 4 more joiners fill 2v2 (cap 4)

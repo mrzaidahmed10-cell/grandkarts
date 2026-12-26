@@ -151,7 +151,7 @@ const CODE_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/;
 const PID_RE = /^[a-z0-9]{1,24}$/;
 const PARTY_MODES = { ffa: 0, '1v1': 1, '2v2': 2, '3v3': 3 }; // value = team size (0 = no teams)
-const WEATHERS = ['default', 'clear', 'rain', 'snow'];
+const WEATHERS = ['default', 'clear', 'rain', 'storm', 'snow', 'fog'];
 const RANK_POINTS = [15, 12, 10, 8, 6, 5, 4, 3];
 
 const fnv = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36).padStart(7, '0'); };
@@ -283,6 +283,12 @@ async function partyRoute(env, request, url, parts, m) {
   if (action === 'update') {
     if (p.status !== 'lobby') return err(409, 'Race already started');
     if (typeof b.ready === 'boolean') me.ready = b.ready;
+    if (b.track != null || b.weather != null || b.laps != null) {   // race settings: host only
+      if (p.host !== who.key) return err(403, 'Only the host can change race settings');
+      if (b.track != null) { if (!TRACKS.includes(String(b.track))) return err(400, 'Unknown track'); p.settings.track = String(b.track); }
+      if (b.weather != null) { const w = b.weather === 'auto' ? 'default' : b.weather; if (WEATHERS.includes(w)) p.settings.weather = w; }
+      if (b.laps != null) p.settings.laps = Math.min(5, Math.max(1, Math.floor(+b.laps) || 3));
+    }
     if (b.vehicle != null) me.vehicle = cleanId(b.vehicle, me.vehicle);
     if (b.color != null) me.color = cleanId(b.color, me.color);
     if (b.team != null && PARTY_MODES[p.settings.mode]) {

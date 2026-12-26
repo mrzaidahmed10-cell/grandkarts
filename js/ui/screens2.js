@@ -7,7 +7,7 @@ import { PAINT_BY_ID, PAINTS } from '../core/vehicles.js';
 import { RACE_TRACKS } from '../core/tracks.js';
 import { classFor } from '../core/skill.js';
 import { rollQuests, claimQuest, levelFromXp, dailyBonus, localDay } from '../core/economy.js';
-import { trackThumb } from './thumbs.js';
+import { trackThumb, trackIcon } from './thumbs.js';
 import { totalStars, maxStars } from '../core/career.js';
 
 const I = (d) => `<svg viewBox="0 0 48 48" aria-hidden="true">${d}</svg>`;
@@ -129,8 +129,11 @@ export const screens2 = {
         <div class="tiny dim">Mode: <b>${s.mode === 'ffa' ? 'Free-for-all' : s.mode}</b> · ${party.players.length}/${party.cap} players${s.fill ? ' · AI fills empty grid spots' : ''}</div>
         <div class="plist">${pl}</div>${rank}</div>
         <div class="panel pad col"><h3>Race settings</h3>
-          ${RACE_TRACKS.length ? `<div class="grid-tracks mini">${RACE_TRACKS.map((t) => `<button class="tcard ${s.track === t.id ? 'sel' : ''}" data-tr="${t.id}" ${host ? '' : 'disabled'}><img src="${trackThumb(t.id, 200, 120)}" alt=""><div class="tb"><b>${esc(t.name)}</b></div></button>`).join('')}</div>` : ''}
+          <div class="lbl">MAP${host ? '' : ' <small>host picks</small>'}</div>
+          <div class="maplist">${RACE_TRACKS.map((t) => `<button class="mrow ${s.track === t.id ? 'sel' : ''}" data-tr="${t.id}" ${host ? '' : 'disabled'}>${trackIcon(t.id, 40)}<span class="mn"><b>${esc(t.name)}</b><small>${esc(t.theme)}</small></span></button>`).join('')}</div>
+          <div class="lbl">WEATHER</div>
           <div class="opts">${W_OPTS.map(([k, l]) => `<button class="opt ${s.weather === k || (k === 'auto' && s.weather === 'default') ? 'on' : ''}" data-wx="${k}" ${host ? '' : 'disabled'}>${l}</button>`).join('')}</div>
+          <div class="lbl">LAPS</div>
           <div class="opts">${[3, 5].map((n) => `<button class="opt ${s.laps === n ? 'on' : ''}" data-lp="${n}" ${host ? '' : 'disabled'}>${n} laps</button>`).join('')}</div>
           ${party.status === 'lobby' ? (host ? '<button class="btn primary wide" id="st">Start race</button><div class="tiny dim">Everyone starts together after a short countdown.</div>' : '<div class="tiny dim">Waiting for the host to start…</div>') : `<div class="tiny dim">Status: ${party.status}</div>`}
           <div class="err" id="pe"></div></div></div>`;
@@ -142,7 +145,7 @@ export const screens2 = {
     rootEl.addEventListener('click', async (e) => {
       if (!party) return; const b = e.target.closest('[data-tr],[data-wx],[data-lp]'); if (b && host() && !b.disabled) { /* host settings edit via update */
         const patch = { pid: me }; if (b.dataset.tr) patch.track = b.dataset.tr; if (b.dataset.wx) patch.weather = b.dataset.wx; if (b.dataset.lp) patch.laps = +b.dataset.lp;
-        await api.partyUpdate(code, patch); poll(); }
+        const r = await api.partyUpdate(code, patch); if (r.ok && r.party) { party = r.party; render(); } else $('#pe')&&($('#pe').textContent = r.error || 'Could not change that.'); }
       if (e.target.closest('[data-act=back]')) { stopped = true; this.partyStop = null; api.partyLeave(code, { pid: me }); this.screenMenu(); }
     });
     const poll = async () => {
