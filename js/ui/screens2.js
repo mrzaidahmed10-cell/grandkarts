@@ -35,8 +35,9 @@ export const screens2 = {
     if (bonus.ok) { store.update(bonus.patch); p = store.profile; setTimeout(() => this.coach.toast(`Daily bonus +${bonus.bonus} coins · ${bonus.streak}-day streak`, 2800), 700); }
     const q = rollQuests(p, localDay()), claimable = q.list.filter((x) => x.done && !x.claimed).length;
     const lv = levelFromXp(p.xp || 0), cls = classFor(p.rating), paint = PAINT_BY_ID[p.color] || PAINTS[0];
-    const tile = (act, icon, title, sub, cls2 = '') => `<button class="tile ${cls2}" data-act="${act}"><span class="t-ic">${icon}</span><span class="t-tx"><b>${title}</b><small>${sub}</small></span><i class="t-sh"></i></button>`;
-    const el = this.show(`<div class="screen shade menu3">
+    const item = (act, icon, title, sub, cls2 = '') => `<button class="mi ${cls2}" data-act="${act}"><span class="mi-ic">${icon}</span><span class="mi-tx"><b>${title}</b><small>${sub}</small></span><i class="mi-arrow"></i></button>`;
+    const mode = (act, icon, title) => `<button class="md" data-act="${act}"><span>${icon}</span><b>${title}</b></button>`;
+    const el = this.show(`<div class="screen shade menu4">
       <header class="m-top">
         <div class="logo">${document.querySelector('.boot-logo')?.innerHTML || ''}<div>GrandKarts<small>RACING</small></div></div>
         <span class="grow"></span>
@@ -44,25 +45,28 @@ export const screens2 = {
         <button class="chip3 lvl" data-act="quests" title="Daily challenges"><span class="lv">LV <b>${lv.level}</b></span><span class="xbar"><i style="width:${Math.round(lv.frac * 100)}%"></i></span>${claimable ? `<em>${claimable}</em>` : ''}</button>
         <button class="chip3 me" data-act="settings"><span class="av" style="background:${paint.color}">${esc((p.name || 'D')[0].toUpperCase())}</span><span><b>${esc(p.name)}</b><small style="color:${cls.color}">${cls.name}</small></span></button>
       </header>
-      <main class="m-grid">
-        ${tile('quick', ICON.flag, 'Quick Race', 'Pick a track · 8 racers · adaptive rivals', 'hero')}
-        ${tile('career', ICON.trophy, 'Career', `The Circuit · ★ ${totalStars(p.career)}/${maxStars()}`, 'c8')}
-        ${tile('elim', ICON.flag, 'Elimination', 'Last place is out every 17 s', 'c9')}
-        ${tile('team', ICON2.team, 'Team Battle', '1v1 · 2v2 · 3v3 — team points decide', 'c1')}
-        ${tile('party', ICON2.party, 'Party Race', 'Share a code, race the same grid with friends', 'c2')}
-        ${tile('gp', ICON.trophy, 'Grand Prix', 'Three-race cups', 'c3')}
-        ${tile('time', ICON.clock, 'Time Trial', 'You vs the clock', 'c4')}
-        ${tile('garage', ICON2.shop, 'Garage & Shop', 'Buy cars · paint · liveries', 'c5')}
-        ${tile('quests', ICON2.quest, 'Daily Challenges', claimable ? `${claimable} reward${claimable > 1 ? 's' : ''} ready!` : 'Earn coins every day', 'c6' + (claimable ? ' ping' : ''))}
-        ${tile('ach', ICON.trophy, 'Achievements', `${Object.keys(p.ach || {}).length} earned`, 'c10')}
-        ${tile('records', ICON.board, 'Records', 'Leaderboards & bests', 'c7')}
+      <main class="m4">
+        <nav class="m4-main">
+          <button class="play" data-act="quick"><span class="pl-ic">${ICON.flag}</span><span class="pl-tx"><b>Quick Race</b><small>Pick a track · 8 racers · rivals that match your pace</small></span></button>
+          ${item('career', ICON.trophy, 'Career', `The Circuit · ★ ${totalStars(p.career)}/${maxStars()}`)}
+          ${item('party', ICON2.party, 'Party Race', 'Race friends online with a code')}
+          ${item('garage', ICON2.shop, 'Garage', 'Cars · paint · liveries')}
+          <div class="m4-modes"><span class="m4-h">More modes</span>
+            ${mode('elim', ICON.flag, 'Elimination')}${mode('team', ICON2.team, 'Team Battle')}${mode('gp', ICON.trophy, 'Grand Prix')}${mode('time', ICON.clock, 'Time Trial')}
+          </div>
+        </nav>
+        <aside class="m4-side">
+          <button class="sd ${claimable ? 'ping' : ''}" data-act="quests">${ICON2.quest}<span><b>Daily challenges</b><small>${claimable ? `${claimable} reward${claimable > 1 ? 's' : ''} ready` : 'Earn coins every day'}</small></span></button>
+          <button class="sd" data-act="ach">${ICON.trophy}<span><b>Achievements</b><small>${Object.keys(p.ach || {}).length} earned</small></span></button>
+          <button class="sd" data-act="records">${ICON.board}<span><b>Records</b><small>Leaderboards &amp; bests</small></span></button>
+        </aside>
       </main>
       <footer class="m-foot"><button class="btn sm ghost" data-act="help">${ICON.help} How to play</button><button class="btn sm ghost" data-act="settings">${ICON.gear} Settings</button><span class="grow"></span>${store.signedIn ? '<button class="btn sm ghost" data-act="logout">Sign out</button>' : '<button class="btn sm ghost" data-act="signup">Create account to save online</button>'}</footer>
     </div>`);
     this.audio.startMusicOnce('menu');
     this.bind(el, { career: () => this.screenCareer(), elim: () => this.screenSetup('elim'), ach: () => this.screenAchievements(), quick: () => this.screenSetup('quick'), team: () => this.screenSetup('team'), party: () => this.screenParty(), gp: () => this.screenSetup('gp'), time: () => this.screenSetup('time'), garage: () => this.screenGarage(), quests: () => this.screenQuests(), records: () => this.screenRecords(), help: () => this.screenHelp(), settings: () => this.screenSettings(),
       logout: async () => { await store.logout(); this.screenTitle(); }, signup: () => this.screenTitle() });
-    $('.tile.hero', el)?.focus({ preventScroll: true });
+    $('.play', el)?.focus({ preventScroll: true });
   },
 
   // ---------------------------------------------------------------- daily challenges
