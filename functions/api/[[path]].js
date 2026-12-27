@@ -6,6 +6,9 @@
 //   rl:<ip>:<minute>       auth rate-limit counter      (TTL 120 s)
 //   rlp*/rlq:<ip>:<min>    party create / party mutation rate-limit counters
 //   p:<CODE>               party lobby/race state       (TTL 2 h) — see the PARTY RACES section
+//   f:<username>           friends { friends, incoming, outgoing }  — see the FRIENDS section
+//   pr:<username>          presence { t, party }        (TTL 90 s; heartbeat every 30 s from the client)
+//   inv:<username>         party invites [{ from, code, t }] (TTL 10 min)
 
 const ENC = new TextEncoder();
 const ITER = 100000; // Workers' PBKDF2 maximum
@@ -146,7 +149,8 @@ async function newSession(env, user) {
 // writers within ~1 s can clobber each other (last write wins). We reduce the damage by keeping per-player data in a
 // pid-keyed map and by having clients retry/poll (a lost join or result shows up as "missing" on the next GET and the
 // client simply re-sends; join and result are idempotent). Good enough for friends; not for tournaments.
-const PARTY_TTL = 7200, START_DELAY = 9000, FINISH_WINDOW = 10 * 60000, PARTY_CAP = 8;
+const PARTY_TTL = 7200, START_DELAY = 9000, FINISH_WINDOW = 10 * 60000, PARTY_CAP = 8, BAN_CAP = 100;
+const capMap = (o, n) => { const ks = Object.keys(o); for (const k of ks.slice(0, Math.max(0, ks.length - n))) delete o[k]; return o; }; // keep the newest n keys
 const CODE_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/;
 const PID_RE = /^[a-z0-9]{1,24}$/;
@@ -202,6 +206,8 @@ function view(p, meKey) {
     code: p.code, status: p.status, settings: p.settings, seed: p.seed, startAt: p.startAt, serverNow: Date.now(), cap: partyCap(p.settings),
     players: order.map((k) => { const pl = p.players[k]; return { id: fnv(k), name: pl.name, vehicle: pl.vehicle, color: pl.color, team: pl.team, ready: pl.ready, host: k === p.host, me: k === meKey, result: pl.result || null }; }),
     ranking: p.status === 'lobby' ? [] : rank, teams: teamScores(p, rank),
+    // host-only: opaque ids of banned players (so the host can unban them); raw keys never leave the server
+    banned: p.host === meKey ? Object.keys(p.banned || {}).map(fnv) : undefined,
   };
 }
 
@@ -242,7 +248,9 @@ async function partyRoute(env, request, url, parts, m) {
     const a = await auth(env, request);
     const meKey = a ? 'acct_' + a.user : (PID_RE.test(pid) ? pid : null);
     if (settle(p)) await saveParty(env, p);
-    return json({ party: view(p, meKey) });
+    // a kicked/banned player is no longer in `players`; tell them why (the marker is cleared by their leave or join)
+    const kicked = meKey && !p.players[meKey] && p.kicked ? p.kicked[meKey] : null;
+    return json(kicked ? { party: view(p, meKey), kicked } : { party: view(p, meKey) });
   }
   if (action === 'sig' && m === 'GET') { // WebRTC signalling: read what `from` left for me (single-writer keys → no clobbering)
     const pid = url.searchParams.get('pid') || '', from = url.searchParams.get('from') || '';
@@ -259,6 +267,7 @@ async function partyRoute(env, request, url, parts, m) {
   settle(p);
 
   if (action === 'join') {
+    if (p.banned && p.banned[who.key]) return err(403, 'You were banned from this party.');
     if (me) { // idempotent rejoin; refresh cosmetics only
       if (p.status === 'lobby') { me.vehicle = cleanId(b.vehicle, me.vehicle); me.color = cleanId(b.color, me.color); await saveParty(env, p); }
       return json({ party: view(p, who.key) });
@@ -266,11 +275,40 @@ async function partyRoute(env, request, url, parts, m) {
     if (p.status !== 'lobby') return err(409, 'Race already started');
     if (Object.keys(p.players).length >= partyCap(p.settings)) return err(409, 'Party is full');
     p.players[who.key] = { name: who.name || cleanName(b.name, 'Guest'), vehicle: cleanId(b.vehicle, 'comet'), color: cleanId(b.color, 'crimson'), team: PARTY_MODES[p.settings.mode] ? balancedTeam(p) : null, ready: false, joined: Date.now(), result: null };
+    if (p.kicked) delete p.kicked[who.key]; // a fresh join clears an old kick notice
     await saveParty(env, p);
     return json({ party: view(p, who.key) });
   }
 
+  // a kicked/banned player clearing their notice (or a stray leave from someone who is not in the party)
+  if (action === 'leave' && !me) {
+    if (p.kicked && p.kicked[who.key]) { delete p.kicked[who.key]; await saveParty(env, p); }
+    return json({ ok: true });
+  }
   if (!me) return err(403, 'You are not in this party');
+
+  // host moderation. Targets are the opaque ids from view(); the host can never target themself.
+  if (action === 'kick' || action === 'ban' || action === 'unban' || action === 'promote') {
+    if (p.host !== who.key) return err(403, 'Only the host can do that');
+    const target = String(b.target || '');
+    if (!/^[a-z0-9]{7}$/.test(target)) return err(400, 'Bad target');
+    if (action === 'unban') {
+      const key = Object.keys(p.banned || {}).find((k) => fnv(k) === target);
+      if (!key) return err(404, 'That player is not banned');
+      delete p.banned[key]; await saveParty(env, p);
+      return json({ party: view(p, who.key) });
+    }
+    const key = Object.keys(p.players).find((k) => fnv(k) === target);
+    if (!key) return err(404, 'That player is not in this party');
+    if (key === who.key) return err(400, 'You cannot target yourself');
+    if (action === 'promote') { p.host = key; await saveParty(env, p); return json({ party: view(p, who.key) }); }
+    if (p.status !== 'lobby') return err(409, 'Kick and ban only work in the lobby');
+    delete p.players[key];
+    p.kicked = capMap({ ...(p.kicked || {}), [key]: action === 'ban' ? 'banned' : 'kicked' }, 50);
+    if (action === 'ban') p.banned = capMap({ ...(p.banned || {}), [key]: 1 }, BAN_CAP);
+    await saveParty(env, p);
+    return json({ party: view(p, who.key) });
+  }
 
   if (action === 'sig') {
     const to = String(b.to || ''), data = typeof b.data === 'string' ? b.data : '';
@@ -327,13 +365,112 @@ async function partyRoute(env, request, url, parts, m) {
   }
 
   if (action === 'leave') {
-    if (p.status === 'lobby') {
-      delete p.players[who.key];
-      const left = Object.keys(p.players).sort((a, c) => p.players[a].joined - p.players[c].joined);
-      if (!left.length) { await env.SLIPSTREAM_KV.delete(`p:${code}`); return json({ ok: true, closed: true }); }
-      if (p.host === who.key) p.host = left[0];
-    } else if (!me.result) { me.result = { finished: false, time: null, bestLap: null, dnf: true }; settle(p); }
+    if (p.status === 'lobby') delete p.players[who.key];
+    else { me.left = true; if (!me.result) me.result = { finished: false, time: null, bestLap: null, dnf: true }; settle(p); }
+    // host handoff: the longest-standing player who is still here (lobby: everyone left in the party is still here)
+    const left = Object.keys(p.players).filter((k) => !p.players[k].left).sort((a, c) => p.players[a].joined - p.players[c].joined);
+    if (p.status === 'lobby' && !left.length) { await env.SLIPSTREAM_KV.delete(`p:${code}`); return json({ ok: true, closed: true }); }
+    if (p.host === who.key && left.length) p.host = left[0];
     await saveParty(env, p);
+    return json({ ok: true });
+  }
+  return err(404, 'Not found');
+}
+
+// ============================================================ FRIENDS (logged-in accounts only)
+// f:<user> holds the friend graph. A request writes outgoing on the sender and incoming on the target; accept/decline/remove
+// update both sides. Two KV writes per action, so a crash between them can leave one side stale (self-heals on the next
+// action). Presence (pr:) is a 90 s heartbeat; "online" means seen within 60 s. Friends only see a party code when the
+// player chose to share it (presence.party is set by the client and checked for membership here).
+const FRIEND_CAP = 100, INVITE_TTL = 600, PRESENCE_TTL = 90, ONLINE_MS = 60000;
+const getF = async (env, u) => { const f = await env.SLIPSTREAM_KV.get(`f:${u}`, 'json'); return { friends: f?.friends || [], incoming: f?.incoming || [], outgoing: f?.outgoing || [] }; };
+const putF = (env, u, f) => env.SLIPSTREAM_KV.put(`f:${u}`, JSON.stringify(f));
+const pull = (arr, x) => arr.filter((y) => y !== x);
+async function liveInvites(env, u) {
+  const now = Date.now(), list = (await env.SLIPSTREAM_KV.get(`inv:${u}`, 'json')) || [];
+  return list.filter((i) => now - i.t < INVITE_TTL * 1000);
+}
+
+async function presence(env, request) {
+  const a = await auth(env, request); if (!a) return err(401, 'Log in to use friends.');
+  if (!(await rateLimit(env, request, 60, 'rlf'))) return err(429, 'Slow down.');
+  const b = (await readBody(request)) || {};
+  const code = typeof b.party === 'string' ? b.party.toUpperCase() : '';
+  let party = null;
+  if (CODE_RE.test(code)) { // only a party this account is actually in, still in the lobby, can be shared
+    const p = await env.SLIPSTREAM_KV.get(`p:${code}`, 'json');
+    if (p && p.status === 'lobby' && p.players['acct_' + a.user]) party = code;
+  }
+  await env.SLIPSTREAM_KV.put(`pr:${a.user}`, JSON.stringify({ t: Date.now(), party }), { expirationTtl: PRESENCE_TTL });
+  return json({ ok: true, party });
+}
+
+async function friendsList(env, request) {
+  const a = await auth(env, request); if (!a) return err(401, 'Log in to add friends.');
+  const f = await getF(env, a.user), now = Date.now();
+  const friends = await Promise.all(f.friends.map(async (u) => {
+    const pr = await env.SLIPSTREAM_KV.get(`pr:${u}`, 'json');
+    const online = !!pr && now - pr.t < ONLINE_MS;
+    let party = null;
+    if (online && pr.party) { // a friend's shared party, if it is still joinable
+      const p = await env.SLIPSTREAM_KV.get(`p:${pr.party}`, 'json');
+      if (p && p.status === 'lobby' && Object.keys(p.players).length < partyCap(p.settings)) party = pr.party;
+    }
+    return { user: u, online, party };
+  }));
+  return json({ friends, incoming: f.incoming, outgoing: f.outgoing, invites: await liveInvites(env, a.user) });
+}
+
+async function friendsAction(env, request, act) {
+  const a = await auth(env, request); if (!a) return err(401, 'Log in to add friends.');
+  if (!(await rateLimit(env, request, 60, 'rlf'))) return err(429, 'Slow down.');
+  const b = await readBody(request); if (!b) return err(400, 'Bad request');
+  if (act === 'invite') { // invite a friend to a party I am in
+    const target = String(b.user || '').toLowerCase().trim(), code = String(b.code || '').toUpperCase();
+    if (!validUser(target)) return err(400, 'Bad username');
+    if (!CODE_RE.test(code)) return err(400, 'Bad party code');
+    const me = await getF(env, a.user);
+    if (!me.friends.includes(target)) return err(403, 'Only friends can be invited.');
+    const p = await env.SLIPSTREAM_KV.get(`p:${code}`, 'json');
+    if (!p || !p.players['acct_' + a.user]) return err(403, 'You are not in that party.');
+    if (p.status !== 'lobby') return err(409, 'That race has already started.');
+    const list = (await liveInvites(env, target)).filter((i) => !(i.from === a.user && i.code === code));
+    list.push({ from: a.user, code, t: Date.now() });
+    await env.SLIPSTREAM_KV.put(`inv:${target}`, JSON.stringify(list.slice(-10)), { expirationTtl: INVITE_TTL });
+    return json({ ok: true });
+  }
+  const target = String(b.user || '').toLowerCase().trim();
+  if (!validUser(target)) return err(400, 'Enter a valid username.');
+  if (target === a.user) return err(400, 'That is you.');
+  const me = await getF(env, a.user), them = await getF(env, target);
+  const accept = async () => {
+    if (!me.incoming.includes(target)) return err(404, 'No friend request from that player.');
+    if (me.friends.length >= FRIEND_CAP || them.friends.length >= FRIEND_CAP) return err(409, 'Friend list is full.');
+    me.incoming = pull(me.incoming, target); them.outgoing = pull(them.outgoing, a.user);
+    if (!me.friends.includes(target)) me.friends.push(target);
+    if (!them.friends.includes(a.user)) them.friends.push(a.user);
+    await putF(env, a.user, me); await putF(env, target, them);
+    return json({ ok: true, state: 'friends' });
+  };
+  if (act === 'request') {
+    if (!(await env.SLIPSTREAM_KV.get(`u:${target}`))) return err(404, 'No player with that name.');
+    if (me.friends.includes(target)) return json({ ok: true, state: 'friends' });
+    if (me.incoming.includes(target)) return accept(); // they asked first: a mutual request is an accept
+    if (me.outgoing.includes(target)) return json({ ok: true, state: 'pending' });
+    if (me.outgoing.length >= FRIEND_CAP || them.incoming.length >= FRIEND_CAP) return err(409, 'Too many pending requests.');
+    me.outgoing.push(target); them.incoming.push(a.user);
+    await putF(env, a.user, me); await putF(env, target, them);
+    return json({ ok: true, state: 'pending' });
+  }
+  if (act === 'accept') return accept();
+  if (act === 'decline') {
+    me.incoming = pull(me.incoming, target); them.outgoing = pull(them.outgoing, a.user);
+    await putF(env, a.user, me); await putF(env, target, them);
+    return json({ ok: true });
+  }
+  if (act === 'remove') {
+    for (const [f, who] of [[me, target], [them, a.user]]) { f.friends = pull(f.friends, who); f.incoming = pull(f.incoming, who); f.outgoing = pull(f.outgoing, who); }
+    await putF(env, a.user, me); await putF(env, target, them);
     return json({ ok: true });
   }
   return err(404, 'Not found');
@@ -414,6 +551,10 @@ export async function onRequest({ request, env }) {
       const list = (await env.SLIPSTREAM_KV.get(`lb:${track}:${mode}`, 'json')) || [];
       return json({ track, mode, entries: list.slice(0, 25) });
     }
+
+    if (path === 'presence' && m === 'POST') return await presence(env, request);
+    if (path === 'friends' && m === 'GET') return await friendsList(env, request);
+    if (path.startsWith('friends/') && m === 'POST') return await friendsAction(env, request, path.slice(8));
 
     if (path === 'party' || path.startsWith('party/')) return await partyRoute(env, request, url, path.split('/').slice(1), m);
 

@@ -292,7 +292,8 @@ function createWeather(kind, camera) {
 
 // ---------------------------------------------------------------- main
 export function buildWorld(track, { quality = 'high', renderer = null, tod = 'default' } = {}) {
-  const T = THEMES[track.theme];
+  const SK = track.def?.look || track.theme; // scene key: gameplay theme unless the map has its own look
+  const T = THEMES[SK];
   const group = new THREE.Group();
   const rnd = rng(track.id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7));
   const N = track.N;
@@ -300,7 +301,7 @@ export function buildWorld(track, { quality = 'high', renderer = null, tod = 'de
   const corr = track.baseWidth / 2 + track.wallGap;
 
   // ---- sky + lighting
-  const sky = createSky(track.theme, tod);
+  const sky = createSky(SK, tod);
   const TL = TOD_LIGHT[tod];
   const L = TL ? { ...T.light, sun: TL.sun, sunInt: T.light.sunInt * TL.sunMul, sunDir: TL.sunDir, hemiSky: TL.hemiSky, hemiGround: TL.hemiGround || T.light.hemiGround, hemiInt: T.light.hemiInt * TL.hemiMul, fog: TL.fog, fogNear: TL.fogNear || T.light.fogNear, fogFar: TL.fogFar || T.light.fogFar, exposure: TL.exposure } : T.light;
   const hemi = new THREE.HemisphereLight(L.hemiSky, L.hemiGround, L.hemiInt);
@@ -548,7 +549,7 @@ export function buildWorld(track, { quality = 'high', renderer = null, tod = 'de
   function buildEnv(rend) {
     const pm = new THREE.PMREMGenerator(rend);
     const sc = new THREE.Scene();
-    const s2 = createSky(track.theme);
+    const s2 = createSky(SK);
     s2.mesh.scale.setScalar(50);
     s2.update(new THREE.Vector3(), 3);
     sc.add(s2.mesh);

@@ -92,71 +92,99 @@ export const screens2 = {
     });
   },
 
-  // ---------------------------------------------------------------- party lobby (create / join by code)
-  async screenParty(code) {
-    this.setBack(() => { this.partyStop?.(); this.screenMenu(); }); this.demoOff?.();
-    const p = store.profile, me = pid();
-    const draw = (html) => this.show(`<div class="screen shade-full"><div class="top"><button class="back" data-act="back">${ICON.back}</button><div><h2>Party race</h2><div class="dim small">Friends join with a code and race <b>live</b> on the same track: you see each other’s karts, with the same weather and start. Results are ranked in the lobby.</div></div></div>${html}</div>`);
-    if (!code) {
-      const el = draw(`<div class="party-start"><div class="panel pad col"><h3>Host a party</h3><div class="dim small">Pick the format; you choose the track in the lobby.</div>
-        <div class="opts" id="pm">${['ffa', '1v1', '2v2', '3v3'].map((m, i) => `<button class="opt ${i === 0 ? 'on' : ''}" data-m="${m}">${m === 'ffa' ? 'Free-for-all' : m}</button>`).join('')}</div>
+  // ---------------------------------------------------------------- party race page
+  // A view on the dock's shared party session (js/ui/dock.js). It never polls on its own: it re-renders on P.on().
+  screenParty(code) {
+    this.setBack(() => this.screenMenu()); this.demoOff?.();
+    const P = this.party;
+    const page = (html) => {
+      const el = this.show(`<div class="screen shade-full"><div class="top"><button class="back" data-act="back">${ICON.back}</button><div><h2>Party race</h2><div class="dim small">Friends join with a code and race <b>live</b> on the same track: you see each other’s karts, with the same weather and start. Results are ranked in the lobby.</div></div></div>${html}</div>`);
+      el.addEventListener('click', (e) => { if (e.target.closest('[data-act=back]')) this.screenMenu(); });
+      return el;
+    };
+    if (!P) return page('<div class="panel pad">Party features are still loading. Try again in a moment.</div>');
+    // the dock stays a pill here: an open panel would cover the race settings on a 720p screen
+    return this.partyEnter(P, code, page);
+  },
+  async partyEnter(P, code, page) {
+    if (code && P.state.code !== code) {
+      const r = await P.join(code);
+      if (!r.ok) return page(`<div class="party-start"><div class="panel pad col"><h3>Could not join</h3><div class="err" role="alert">${esc(r.error || 'Could not join.')}</div><div class="tiny dim">Use the Back arrow, then try another code.</div></div></div>`);
+    }
+    if (!P.state.code) { // not in a party: host or join one
+      const el = page(`<div class="party-start"><div class="panel pad col"><h3>Host a party</h3><div class="dim small">Pick the format; you choose the track in the lobby.</div>
+        <div class="opts" id="pm">${['ffa', '1v1', '2v2', '3v3'].map((m) => `<button class="opt ${m === 'ffa' ? 'on' : ''}" data-m="${m}">${m === 'ffa' ? 'Free-for-all' : m}</button>`).join('')}</div>
         <button class="btn primary wide" id="mk">Create party</button><div class="err" id="e1"></div></div>
         <div class="panel pad col"><h3>Join with a code</h3><input class="inp code" id="cd" maxlength="5" placeholder="ABCDE" spellcheck="false" autocapitalize="characters"><button class="btn wide" id="jn">Join</button><div class="err" id="e2"></div></div></div>`);
       let mode = 'ffa';
-      el.addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { mode = b.dataset.m; $$('#pm .opt', el).forEach((x) => x.classList.toggle('on', x === b)); this.audio.sfx('ui'); } else if (e.target.closest('[data-act=back]')) this.screenMenu(); });
-      $('#mk', el).onclick = async () => {
-        const r = await api.partyCreate({ name: p.name, track: 'apex', laps: 3, weather: 'auto', mode, fill: true, pid: me, vehicle: p.vehicle, color: p.color });
-        if (!r.ok) return ($('#e1', el).textContent = r.error || 'Could not create a party (are you online?)');
-        this.screenParty(r.code);
-      };
-      $('#jn', el).onclick = async () => {
-        const c = $('#cd', el).value.trim().toUpperCase(); if (c.length < 4) return ($('#e2', el).textContent = 'Enter the 5-letter code.');
-        const r = await api.partyJoin(c, { pid: me, name: p.name, vehicle: p.vehicle, color: p.color });
-        if (!r.ok) return ($('#e2', el).textContent = r.status === 404 ? 'No party with that code.' : r.error || 'Could not join.');
-        this.screenParty(c);
-      };
-      return;
+      el.addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; mode = b.dataset.m; el.querySelectorAll('#pm .opt').forEach((x) => x.classList.toggle('on', x === b)); this.audio.sfx('ui'); });
+      el.querySelector('#mk').onclick = async () => { const r = await P.create(mode); if (r.ok) this.screenParty(); else el.querySelector('#e1').textContent = r.error || 'Could not create a party.'; };
+      el.querySelector('#jn').onclick = async () => { const r = await P.join(el.querySelector('#cd').value); if (r.ok) this.screenParty(); else el.querySelector('#e2').textContent = r.error || 'Could not join.'; };
+      return el;
     }
-    // lobby
-    let party = null, stopped = false, started = false;
-    this.partyStop = () => { stopped = true; api.partyLeave(code, { pid: me }); };
+    // lobby for the party I am in
+    const el = page('<div id="lobby"></div>');
+    let off = null, confirmId = null, confirmT = null;
+    const err = (m) => { const n = el.querySelector('#pe'); if (n) n.textContent = m || ''; };
     const render = () => {
-      const s = party.settings, host = party.players.find((x) => x.me)?.host, team = s.mode !== 'ffa';
-      const pl = party.players.map((x) => `<div class="prow ${x.me ? 'me' : ''} ${team ? 't' + x.team : ''}"><span class="av" style="background:${(PAINT_BY_ID[x.color] || PAINTS[0]).color}">${esc((x.name || '?')[0].toUpperCase())}</span><b>${esc(x.name)}</b>${x.host ? '<em>HOST</em>' : ''}${team ? `<small>${x.team ? 'Red' : 'Blue'} team</small>` : ''}<span class="grow"></span>${x.result ? `<span class="pres">${x.result.finished ? '#' + (party.ranking.find((r) => r.id === x.id)?.place || '?') : 'DNF'} · ${x.result.time ? x.result.time.toFixed(2) + 's' : ''}</span>` : ''}</div>`).join('');
-      const rank = party.status !== 'lobby' && party.ranking?.length ? `<div class="panel pad"><h3>Results</h3>${party.ranking.map((r) => `<div class="prow"><b>#${r.place}</b><span>${esc(r.name)}</span><span class="grow"></span><span>${r.finished ? r.time.toFixed(2) + 's' : 'DNF'}</span></div>`).join('')}${party.teams ? `<div class="tiny" style="margin-top:8px">Team points — Blue ${party.teams.points[0]} · Red ${party.teams.points[1]} ${party.teams.winner != null ? '· Winner: ' + (party.teams.winner ? 'Red' : 'Blue') : ''}</div>` : ''}</div>` : '';
-      const el = $('#lobby');
-      el.innerHTML = `<div class="lobby-grid"><div class="panel pad col"><div class="row"><div><div class="tiny dim">PARTY CODE</div><div class="bigcode" id="bc" title="Click to copy">${code}</div></div><span class="grow"></span><button class="btn sm ghost" id="cp">${ICON2.link} Copy invite</button></div>
-        <div class="tiny dim">Mode: <b>${s.mode === 'ffa' ? 'Free-for-all' : s.mode}</b> · ${party.players.length}/${party.cap} players${s.fill ? ' · AI fills empty grid spots' : ''}</div>
-        <div class="plist">${pl}</div>${rank}</div>
+      if (!el.isConnected) { off?.(); return; } // the page was replaced: stop listening
+      const st = P.state, lob = el.querySelector('#lobby');
+      if (!st.code) { off?.(); this.screenParty(); return; } // left: back to the join/host choice
+      if (!st.party) { lob.innerHTML = '<div class="dim" style="padding:30px">Connecting…</div>'; return; }
+      const party = st.party, s = party.settings, host = st.isHost, m = st.me, team = s.mode !== 'ffa', lobby = party.status === 'lobby';
+      const pl = party.players.map((x) => {
+        const c = (PAINT_BY_ID[x.color] || PAINTS[0]).color, place = party.ranking.find((r) => r.id === x.id)?.place;
+        let mod = '';
+        if (host && !x.me) {
+          mod = `<span class="pmod"><button class="btn sm ghost" data-mod="promote" data-id="${x.id}">Make host</button>`;
+          if (lobby) mod += `<button class="btn sm ghost" data-mod="kick" data-id="${x.id}">Kick</button><button class="btn sm ghost ${confirmId === x.id ? 'danger' : ''}" data-mod="ban" data-id="${x.id}">${confirmId === x.id ? 'Confirm ban' : 'Ban'}</button>`;
+          mod += '</span>';
+        }
+        return `<div class="prow ${x.me ? 'me' : ''} ${team ? 't' + x.team : ''}"><span class="av" style="background:${c}">${esc((x.name || '?')[0].toUpperCase())}</span><b>${esc(x.name)}</b>${x.host ? '<em>HOST</em>' : ''}${team ? `<small>${x.team ? 'Red' : 'Blue'} team</small>` : ''}${lobby && x.ready ? '<small>ready</small>' : ''}<span class="grow"></span>${x.result ? `<span class="pres">${x.result.finished ? '#' + (place || '?') : 'DNF'} · ${x.result.time ? x.result.time.toFixed(2) + 's' : ''}</span>` : ''}${mod}</div>`;
+      }).join('');
+      const rank = !lobby && party.ranking?.length ? `<div class="panel pad"><h3>Results</h3>${party.ranking.map((r) => `<div class="prow"><b>#${r.place || '–'}</b><span>${esc(r.name)}</span><span class="grow"></span><span>${r.finished ? r.time.toFixed(2) + 's' : 'DNF'}</span></div>`).join('')}${party.teams ? `<div class="tiny" style="margin-top:8px">Team points — Blue ${party.teams.points[0]} · Red ${party.teams.points[1]} ${party.teams.winner != null ? '· Winner: ' + (party.teams.winner ? 'Red' : 'Blue') : ''}</div>` : ''}</div>` : '';
+      const teamBtns = team && m && lobby ? `<div class="row">${[0, 1].map((t) => `<button class="opt ${m.team === t ? 'on' : ''}" data-team="${t}">${t ? 'Red' : 'Blue'} team</button>`).join('')}</div>` : '';
+      lob.innerHTML = `<div class="lobby-grid"><div class="panel pad col">
+          <div class="row"><div><div class="tiny dim">PARTY CODE</div><div class="bigcode" title="Party code">${esc(st.code)}</div></div><span class="grow"></span><button class="btn sm ghost" id="cp">${ICON2.link} Copy invite</button></div>
+          <div class="tiny dim">Mode: <b>${s.mode === 'ffa' ? 'Free-for-all' : esc(s.mode)}</b> · ${party.players.length}/${party.cap} players${s.fill ? ' · AI fills empty grid spots' : ''}</div>
+          <div class="plist">${pl}</div>${rank}${teamBtns}
+          <div class="row wrap">${lobby && m ? `<button class="btn ${m.ready ? '' : 'primary'}" id="rd">${m.ready ? 'Not ready' : 'Ready up'}</button>` : ''}<span class="grow"></span><button class="btn sm ghost" id="lv">Leave party</button></div>
+          <div class="tiny dim">The dock (bottom corner) shows the same party from any screen.</div>
+        </div>
         <div class="panel pad col"><h3>Race settings</h3>
           <div class="lbl">MAP${host ? '' : ' <small>host picks</small>'}</div>
-          <div class="maplist">${RACE_TRACKS.map((t) => `<button class="mrow ${s.track === t.id ? 'sel' : ''}" data-tr="${t.id}" ${host ? '' : 'disabled'}>${trackIcon(t.id, 40)}<span class="mn"><b>${esc(t.name)}</b><small>${esc(t.theme)}</small></span></button>`).join('')}</div>
+          <div class="maplist">${RACE_TRACKS.map((t) => `<button class="mrow ${s.track === t.id ? 'sel' : ''}" data-tr="${t.id}" ${host && lobby ? '' : 'disabled'}>${trackIcon(t.id, 40)}<span class="mn"><b>${esc(t.name)}</b><small>${esc(t.theme)}</small></span></button>`).join('')}</div>
           <div class="lbl">WEATHER</div>
-          <div class="opts">${W_OPTS.map(([k, l]) => `<button class="opt ${s.weather === k || (k === 'auto' && s.weather === 'default') ? 'on' : ''}" data-wx="${k}" ${host ? '' : 'disabled'}>${l}</button>`).join('')}</div>
+          <div class="opts">${W_OPTS.map(([k, l]) => `<button class="opt ${s.weather === k || (k === 'auto' && s.weather === 'default') ? 'on' : ''}" data-wx="${k}" ${host && lobby ? '' : 'disabled'}>${l}</button>`).join('')}</div>
           <div class="lbl">LAPS</div>
-          <div class="opts">${[3, 5].map((n) => `<button class="opt ${s.laps === n ? 'on' : ''}" data-lp="${n}" ${host ? '' : 'disabled'}>${n} laps</button>`).join('')}</div>
-          ${party.status === 'lobby' ? (host ? '<button class="btn primary wide" id="st">Start race</button><div class="tiny dim">Everyone starts together after a short countdown.</div>' : '<div class="tiny dim">Waiting for the host to start…</div>') : `<div class="tiny dim">Status: ${party.status}</div>`}
-          <div class="err" id="pe"></div></div></div>`;
-      $('#cp', el).onclick = () => { const url = location.origin + '/?party=' + code; navigator.clipboard?.writeText(`Join my GrandKarts party: ${code}  ${url}`); this.coach.toast('Invite copied', 1000); };
-      const st = $('#st', el); if (st) st.onclick = async () => { const r = await api.partyStart(code, { pid: me }); if (!r.ok) $('#pe', el).textContent = r.error || 'Cannot start yet.'; };
+          <div class="opts">${[3, 5].map((n) => `<button class="opt ${s.laps === n ? 'on' : ''}" data-lp="${n}" ${host && lobby ? '' : 'disabled'}>${n} laps</button>`).join('')}</div>
+          ${lobby ? (host ? '<button class="btn primary wide" id="st">Start race</button><div class="tiny dim">Everyone starts together after a short countdown.</div>' : '<div class="tiny dim">Waiting for the host to start…</div>') : `<div class="tiny dim">Status: ${esc(party.status)}</div>`}
+          <div class="err" id="pe" role="alert"></div></div></div>`;
     };
-    const rootEl = draw('<div id="lobby"><div class="dim" style="padding:30px">Connecting…</div></div>');
-    const host = () => party?.players.find((x) => x.me)?.host;
-    rootEl.addEventListener('click', async (e) => {
-      if (!party) return; const b = e.target.closest('[data-tr],[data-wx],[data-lp]'); if (b && host() && !b.disabled) { /* host settings edit via update */
-        const patch = { pid: me }; if (b.dataset.tr) patch.track = b.dataset.tr; if (b.dataset.wx) patch.weather = b.dataset.wx; if (b.dataset.lp) patch.laps = +b.dataset.lp;
-        const r = await api.partyUpdate(code, patch); if (r.ok && r.party) { party = r.party; render(); } else $('#pe')&&($('#pe').textContent = r.error || 'Could not change that.'); }
-      if (e.target.closest('[data-act=back]')) { stopped = true; this.partyStop = null; api.partyLeave(code, { pid: me }); this.screenMenu(); }
+    el.addEventListener('click', async (e) => {
+      const st = P.state; if (!st.code) return;
+      const hit = (sel) => e.target.closest(sel);
+      const tr = hit('[data-tr]'), wx = hit('[data-wx]'), lp = hit('[data-lp]'), md = hit('[data-mod]'), tm = hit('[data-team]');
+      if (tr || wx || lp) { if (!st.isHost) return; const r = await P.update(tr ? { track: tr.dataset.tr } : wx ? { weather: wx.dataset.wx } : { laps: +lp.dataset.lp }); if (!r.ok) err(r.error); return; }
+      if (md) {
+        const id = md.dataset.mod === 'ban' || md.dataset.mod === 'kick' || md.dataset.mod === 'promote' ? md.dataset.id : null; if (!id) return;
+        if (md.dataset.mod === 'ban' && confirmId !== id) { confirmId = id; clearTimeout(confirmT); confirmT = setTimeout(() => { confirmId = null; render(); }, 4000); render(); return; }
+        confirmId = null;
+        const r = md.dataset.mod === 'kick' ? await P.kick(id) : md.dataset.mod === 'ban' ? await P.ban(id) : await P.promote(id);
+        if (!r.ok) err(r.error); return;
+      }
+      if (tm) { const r = await P.update({ team: +tm.dataset.team }); if (!r.ok) err(r.error); return; }
+      if (hit('#rd')) { const r = await P.update({ ready: !st.me?.ready }); if (!r.ok) err(r.error); return; }
+      if (hit('#st')) { const r = await P.start(); if (!r.ok) err(r.error); return; }
+      if (hit('#lv')) { await P.leave(); return; } // the listener sends the page back to the host/join choice
+      if (hit('#cp')) {
+        const text = `Join my GrandKarts party: ${st.code}  ${location.origin}/?party=${st.code}`;
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => this.coach.toast('Invite copied', 1000), () => this.coach.toast('Code: ' + st.code, 2000));
+        else this.coach.toast('Code: ' + st.code, 2000);
+      }
     });
-    const poll = async () => {
-      if (stopped) return; const r = await api.partyGet(code, me);
-      if (stopped || !$('#lobby')) { stopped = true; return; }
-      if (!r.ok) { $('#lobby').innerHTML = `<div class="panel pad">${r.status === 404 ? 'This party has expired.' : 'Connection lost… retrying'}</div>`; if (r.status !== 404) setTimeout(poll, 3000); return; }
-      if (!r.party) { setTimeout(poll, 1500); return; } // transient empty reply: just retry
-      party = r.party; render();
-      if (party.status === 'racing' && !started && !party.players.find((x) => x.me)?.result) { started = true; stopped = true; this.partyStop = null; return this.runPartyRace(code, party); }
-      setTimeout(poll, party.status === 'lobby' ? 1800 : 3000);
-    };
-    poll();
+    off = P.on(render);
+    render();
+    return el;
   },
 };

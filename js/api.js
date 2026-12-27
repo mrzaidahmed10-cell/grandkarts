@@ -37,5 +37,18 @@ export const api = {
   partySig(code, b) { return req('POST', `/api/party/${encodeURIComponent(code)}/sig`, b); },
   partySigGet(code, pid, from) { return req('GET', `/api/party/${encodeURIComponent(code)}/sig?pid=${encodeURIComponent(pid)}&from=${encodeURIComponent(from)}`); },
   partyLeave(code, b) { return req('POST', `/api/party/${encodeURIComponent(code)}/leave`, b); },
+  // Host moderation (target = the opaque member id from the party view). Kick/ban only work in the lobby.
+  partyKick(code, b) { return req('POST', `/api/party/${encodeURIComponent(code)}/kick`, b); },
+  partyBan(code, b) { return req('POST', `/api/party/${encodeURIComponent(code)}/ban`, b); },
+  partyUnban(code, b) { return req('POST', `/api/party/${encodeURIComponent(code)}/unban`, b); },
+  partyPromote(code, b) { return req('POST', `/api/party/${encodeURIComponent(code)}/promote`, b); },
+  // Friends + presence (logged-in accounts only; guests get 401 and the dock shows a sign-in note instead).
+  friends() { return req('GET', '/api/friends'); },
+  friendRequest(user) { return req('POST', '/api/friends/request', { user }); },
+  friendAccept(user) { return req('POST', '/api/friends/accept', { user }); },
+  friendDecline(user) { return req('POST', '/api/friends/decline', { user }); },
+  friendRemove(user) { return req('POST', '/api/friends/remove', { user }); },
+  friendInvite(user, code) { return req('POST', '/api/friends/invite', { user, code }); },
+  presence(party) { return req('POST', '/api/presence', { party: party || null }); },
   clearSession() { store.set(TOKEN_KEY, null); store.set(USER_KEY, null); },
 };

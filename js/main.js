@@ -21,6 +21,7 @@ import { rng, ordinal } from './core/util.js';
 import { Mesh, packKart } from './net.js';
 import { runTutorial } from './flow/tutorial.js';
 import { runPlacement } from './flow/placement.js';
+import { mountDock } from './ui/dock.js';
 
 GameAudio.prototype.startMusicOnce = function (style) { if (!this.music || this.music.style !== style) this.startMusic(style); };
 const POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
@@ -399,6 +400,7 @@ async function boot() {
     boot.querySelector('.boot-in').innerHTML = '<h2 style="font-family:var(--disp)">Can’t start the game</h2><p class="dim">GrandKarts needs a browser with WebGL enabled.</p>'; return;
   }
   window.slipstream = app;
+  mountDock(app); // party dock + friends, on every screen (one call)
   const kind = await store.restore().catch(() => null);
   app.applyAudio(); app.applyControls();
   if (kind) app.afterAuth(); else app.screenTitle();

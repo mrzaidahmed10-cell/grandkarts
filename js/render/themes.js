@@ -2,6 +2,7 @@
 import { THREE, canvasTex, fbm, noise2, mat4, glowTex, lerpColor } from './gfx.js';
 import * as P from './props.js';
 import { createBuildings } from './buildings.js';
+import { ARENA_THEMES } from './themes_arena.js';
 import { clamp, smoothstep, lerp } from '../core/util.js';
 
 const PI = Math.PI;
@@ -603,3 +604,6 @@ export const THEMES = {
     },
   },
 };
+
+// New maps (Crater Arena, Neon Foundry, Skyport Circuit) live in themes_arena.js and are keyed by track.def.look.
+Object.assign(THEMES, ARENA_THEMES);

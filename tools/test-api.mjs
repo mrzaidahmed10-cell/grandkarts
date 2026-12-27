@@ -147,6 +147,108 @@ r = await call('POST', '/api/signup', { username: 'poor', password: 'secret1' })
   ok('career stars clamped', pr.career?.stars?.r1 === 3 && pr.career.stars.p1 === 3 && !('<x>' in pr.career.stars) && pr.career.done.rookie === 1, JSON.stringify(pr.career));
   ok('achievements + life sanitised', pr.ach?.first === 1 && !('b<ad' in pr.ach) && pr.life?.races === 5 && pr.life.wins === 0 && !('evil' in pr.life), JSON.stringify([pr.ach, pr.life]));
 }
+{ // ---- host moderation: kick / ban / unban / promote, host handoff, racing rules
+  const IP = '6.6.6.6';
+  let r = await call('POST', '/api/party', { track: 'apex', mode: 'ffa', fill: true, pid: 'mhost0001', name: 'Hosty' }, null, IP);
+  const code = r.body.code; ok('mod: party created', r.status === 200 && !!code, JSON.stringify(r.body));
+  const act = (path, body) => call('POST', `/api/party/${code}/${path}`, body, null, IP);
+  const view = async (pid) => (await call('GET', `/api/party/${code}?pid=${pid}`, null, null, IP)).body;
+  await act('join', { pid: 'mguest001', name: 'Gus' }); await act('join', { pid: 'mguest002', name: 'Ann' });
+  let v = await view('mhost0001');
+  const idOf = (name) => v.party.players.find((x) => x.name === name).id;
+  const gus = idOf('Gus'), ann = idOf('Ann'), hostId = idOf('Hosty');
+  r = await act('kick', { pid: 'mguest001', target: ann }); ok('kick: non-host refused', r.status === 403);
+  r = await act('kick', { pid: 'mhost0001', target: hostId }); ok('kick: host cannot kick self', r.status === 400);
+  r = await act('kick', { pid: 'mhost0001', target: 'zzzzzzz' }); ok('kick: unknown target 404', r.status === 404);
+  r = await act('kick', { pid: 'mhost0001', target: 'nothex!' }); ok('kick: malformed target 400', r.status === 400);
+  r = await act('kick', { pid: 'mhost0001', target: ann });
+  ok('kick: host removes Ann', r.status === 200 && !r.body.party.players.some((x) => x.name === 'Ann') && r.body.party.players.length === 2, JSON.stringify(r.body));
+  ok('kick: raw pid never sent', !JSON.stringify(r.body).includes('mguest002'));
+  v = await view('mguest002'); ok('kick: kicked player gets a kicked state', v.kicked === 'kicked' && !v.party.players.some((x) => x.me), JSON.stringify(v));
+  r = await act('leave', { pid: 'mguest002' }); ok('kick: leaving clears the notice', r.status === 200);
+  v = await view('mguest002'); ok('kick: notice gone after leave', v.kicked === undefined);
+  r = await act('join', { pid: 'mguest002', name: 'Ann' }); ok('kick: a kicked player can rejoin (not banned)', r.status === 200 && r.body.party.players.length === 3);
+  r = await act('ban', { pid: 'mhost0001', target: ann }); ok('ban: host bans Ann', r.status === 200 && r.body.party.banned?.length === 1, JSON.stringify(r.body));
+  r = await act('join', { pid: 'mguest002', name: 'Ann' }); ok('ban: banned join refused with a clear error', r.status === 403 && /banned/i.test(r.body.error || ''), JSON.stringify(r.body));
+  v = await view('mguest002'); ok('ban: banned player is told why', v.kicked === 'banned');
+  v = await view('mhost0001'); const bannedId = v.party.banned?.[0];
+  ok('ban: host sees banned ids only', bannedId === ann && !JSON.stringify(v.party).includes('mguest002'));
+  v = await view('mguest001'); ok('ban: banned list hidden from non-hosts', v.party.banned === undefined);
+  r = await act('unban', { pid: 'mguest001', target: bannedId }); ok('unban: non-host refused', r.status === 403);
+  r = await act('unban', { pid: 'mhost0001', target: bannedId }); ok('unban: host lifts the ban', r.status === 200 && !r.body.party.banned?.length);
+  r = await act('join', { pid: 'mguest002', name: 'Ann' }); ok('unban: player can join again', r.status === 200);
+  r = await act('promote', { pid: 'mhost0001', target: gus }); ok('promote: host passes the crown', r.status === 200 && r.body.party.players.find((x) => x.id === gus).host === true);
+  r = await act('kick', { pid: 'mhost0001', target: ann }); ok('promote: old host loses host powers', r.status === 403);
+  // the host leaves: the longest-standing member takes over; the last member leaving closes the party
+  r = await call('POST', '/api/party', { track: 'dune', mode: 'ffa', pid: 'bhost0001' }, null, '6.6.6.7'); const c2 = r.body.code;
+  const a2 = (path, body) => call('POST', `/api/party/${c2}/${path}`, body, null, '6.6.6.7');
+  await a2('join', { pid: 'bguest01' }); await a2('join', { pid: 'bguest02' });
+  r = await a2('leave', { pid: 'bhost0001' }); ok('handoff: host leaves', r.status === 200);
+  r = await call('GET', `/api/party/${c2}?pid=bguest01`, null, null, '6.6.6.7');
+  ok('handoff: next member becomes host', r.body.party.players.length === 2 && r.body.party.players.find((x) => x.me).host === true, JSON.stringify(r.body));
+  await a2('leave', { pid: 'bguest01' }); await a2('leave', { pid: 'bguest02' });
+  r = await call('GET', `/api/party/${c2}?pid=bguest02`, null, null, '6.6.6.7'); ok('handoff: empty lobby closes', r.status === 404);
+  // racing: kick and ban are refused, and a host who leaves mid-race hands over to someone still racing
+  r = await call('POST', '/api/party', { track: 'dune', mode: 'ffa', fill: true, pid: 'rhost0001' }, null, '6.6.6.8'); const c3 = r.body.code;
+  const a3 = (path, body) => call('POST', `/api/party/${c3}/${path}`, body, null, '6.6.6.8');
+  await a3('join', { pid: 'rguest001' });
+  const rg = (await call('GET', `/api/party/${c3}?pid=rhost0001`, null, null, '6.6.6.8')).body.party.players.find((x) => !x.me).id;
+  await a3('start', { pid: 'rhost0001' });
+  r = await a3('kick', { pid: 'rhost0001', target: rg }); ok('kick: refused once the race has started', r.status === 409);
+  await a3('leave', { pid: 'rhost0001' });
+  r = await call('GET', `/api/party/${c3}?pid=rguest001`, null, null, '6.6.6.8');
+  ok('handoff mid-race: remaining racer becomes host', r.body.party.players.find((x) => x.me).host === true);
+}
+{ // ---- friends: request / accept / list / presence / shared party / invite / remove, logged-in only
+  const IP = '7.7.7.7';
+  const sign = async (u, ip) => (await call('POST', '/api/signup', { username: u, password: 'secret1' }, null, ip)).body.token;
+  const alice = await sign('alice_f', '7.7.8.1'), bob = await sign('bobby_f', '7.7.8.2'), carol = await sign('carol_f', '7.7.8.3');
+  const F = (m, p, b, t) => call(m, p, b, t, IP);
+  let r = await F('GET', '/api/friends'); ok('friends: guests get 401', r.status === 401);
+  r = await F('POST', '/api/presence', { party: null }); ok('presence: guests get 401', r.status === 401);
+  r = await F('POST', '/api/friends/request', { user: 'bobby_f' }); ok('friends: guest cannot request', r.status === 401);
+  r = await F('POST', '/api/friends/request', { user: 'nobody_x' }, alice); ok('friends: unknown user 404', r.status === 404);
+  r = await F('POST', '/api/friends/request', { user: 'alice_f' }, alice); ok('friends: cannot add yourself', r.status === 400);
+  r = await F('POST', '/api/friends/request', { user: 'Bad Name!' }, alice); ok('friends: invalid username 400', r.status === 400);
+  r = await F('POST', '/api/friends/request', { user: 'bobby_f' }, alice); ok('friends: request sent', r.status === 200 && r.body.state === 'pending');
+  r = await F('POST', '/api/friends/request', { user: 'bobby_f' }, alice); ok('friends: repeat request is harmless', r.body.state === 'pending');
+  r = await F('GET', '/api/friends', null, bob); ok('friends: request shows as incoming', r.body.incoming.join() === 'alice_f' && r.body.friends.length === 0);
+  r = await F('GET', '/api/friends', null, alice); ok('friends: request shows as outgoing', r.body.outgoing.join() === 'bobby_f');
+  r = await F('POST', '/api/friends/accept', { user: 'carol_f' }, bob); ok('friends: accept without a request 404', r.status === 404);
+  r = await F('POST', '/api/friends/accept', { user: 'alice_f' }, bob); ok('friends: accept', r.status === 200 && r.body.state === 'friends');
+  r = await F('GET', '/api/friends', null, alice); ok('friends: friendship on both sides', r.body.friends.map((x) => x.user).join() === 'bobby_f' && r.body.outgoing.length === 0);
+  r = await F('GET', '/api/friends', null, bob); ok('friends: mutual, nothing pending', r.body.friends.map((x) => x.user).join() === 'alice_f' && r.body.incoming.length === 0);
+  ok('friends: offline until a heartbeat', r.body.friends[0].online === false);
+  r = await F('POST', '/api/presence', { party: null }, bob); ok('presence: heartbeat accepted', r.status === 200);
+  r = await F('GET', '/api/friends', null, alice); ok('presence: friend shows online', r.body.friends[0].online === true);
+  // a shared party: visible to friends only while joinable and only when the account really is in it
+  r = await call('POST', '/api/party', { track: 'apex', mode: 'ffa', fill: true }, bob, '7.7.9.1'); const pc = r.body.code;
+  ok('friends: account can host a party', r.status === 200 && !!pc);
+  r = await F('POST', '/api/presence', { party: pc }, bob); ok('presence: share a party you are in', r.body.party === pc);
+  r = await F('GET', '/api/friends', null, alice); ok('friends: friend sees the joinable party', r.body.friends[0].party === pc);
+  r = await F('POST', '/api/presence', { party: pc }, carol); ok('presence: cannot share a party you are not in', r.body.party === null);
+  // invites: the sender must be in the party and the target must be a friend
+  r = await F('POST', '/api/friends/invite', { user: 'bobby_f', code: pc }, alice); ok('invite: refused if you are not in the party', r.status === 403);
+  r = await call('POST', `/api/party/${pc}/join`, {}, alice, '7.7.9.2'); ok('invite: alice joins through her account', r.status === 200);
+  r = await F('POST', '/api/friends/invite', { user: 'carol_f', code: pc }, alice); ok('invite: only friends can be invited', r.status === 403);
+  r = await F('POST', '/api/friends/invite', { user: 'bobby_f', code: pc }, alice); ok('invite: friend invited', r.status === 200);
+  r = await F('GET', '/api/friends', null, bob); ok('invite: target sees it pending', r.body.invites.length === 1 && r.body.invites[0].from === 'alice_f' && r.body.invites[0].code === pc, JSON.stringify(r.body));
+  // host bans a signed-in account: it cannot rejoin with its token
+  let pv = (await call('GET', `/api/party/${pc}`, null, bob, '7.7.9.3')).body.party;
+  const aliceId = pv.players.find((x) => x.name === 'alice_f').id;
+  r = await call('POST', `/api/party/${pc}/ban`, { target: aliceId }, bob, '7.7.9.3'); ok('ban: account can be banned', r.status === 200);
+  r = await call('POST', `/api/party/${pc}/join`, {}, alice, '7.7.9.4'); ok('ban: banned account refused on rejoin', r.status === 403);
+  // unfriend clears both sides
+  r = await F('POST', '/api/friends/remove', { user: 'bobby_f' }, alice); ok('remove: unfriend', r.status === 200);
+  r = await F('GET', '/api/friends', null, bob); ok('remove: both sides cleared', r.body.friends.length === 0 && r.body.incoming.length === 0);
+  // declines, cancels and mutual requests
+  r = await F('POST', '/api/friends/request', { user: 'alice_f' }, carol); ok('decline: carol asks alice', r.body.state === 'pending');
+  r = await F('POST', '/api/friends/decline', { user: 'carol_f' }, alice); ok('decline: alice declines', r.status === 200);
+  r = await F('GET', '/api/friends', null, carol); ok('decline: nothing left pending for carol', r.body.outgoing.length === 0);
+  r = await F('POST', '/api/friends/request', { user: 'carol_f' }, alice); ok('request: alice asks carol', r.body.state === 'pending');
+  r = await F('POST', '/api/friends/request', { user: 'alice_f' }, carol); ok('request: mutual request becomes a friendship', r.body.state === 'friends');
+  r = await F('GET', '/api/friends', null, alice); ok('request: alice lists carol', r.body.friends.map((x) => x.user).join() === 'carol_f');
+}
 let limited = false; for (let i = 0; i < 15; i++) { const x = await call('POST', '/api/login', { username: 'zaid', password: 'bad' + i }, null, '9.9.9.9'); if (x.status === 429) limited = true; }
 ok('auth rate limit', limited);
 console.log(fails ? `\n${fails} FAILED` : '\nall API tests passed'); process.exit(fails ? 1 : 0);

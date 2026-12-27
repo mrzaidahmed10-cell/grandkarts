@@ -2,6 +2,28 @@
 // By convention point 0 is (0,0) heading +z, so every grid starts on a straight.
 import { Track } from './track.js';
 
+// Ring / rounded-rectangle loops for the arenas. Arenas are centred on the origin, so their scenery
+// stays correct under the mirrored (~m) variants; the start point sits on the left side at (-R, 0) heading +z.
+function ringCtrl(n, A, B, eps) { // ellipse with radial wobble, even in phi so the heading at the start is exactly +z
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const p = (2 * Math.PI * k) / n, r = 1 + eps * (Math.cos(3 * p) - 1);
+    out.push([+(-A * r * Math.cos(p)).toFixed(1), +(B * r * Math.sin(p)).toFixed(1)]);
+  }
+  return out;
+}
+function roundRectCtrl(HX, HZ, R, arcN = 4) { // straights + quarter-circle corners of radius R (R must exceed the wall offset)
+  const P = [], cx = HX - R, cz = HZ - R;
+  const seg = (x0, z0, x1, z1, n) => { for (let k = 0; k < n; k++) P.push([x0 + (x1 - x0) * k / n, z0 + (z1 - z0) * k / n]); };
+  const arc = (ax, az, a0, a1, n) => { for (let k = 0; k < n; k++) { const a = a0 + (a1 - a0) * k / n; P.push([+(ax + R * Math.cos(a)).toFixed(1), +(az + R * Math.sin(a)).toFixed(1)]); } };
+  seg(-HX, 0, -HX, cz, 3); arc(-cx, cz, Math.PI, Math.PI / 2, arcN);
+  seg(-cx, HZ, cx, HZ, 2); arc(cx, cz, Math.PI / 2, 0, arcN);
+  seg(HX, cz, HX, -cz, 4); arc(cx, -cz, 0, -Math.PI / 2, arcN);
+  seg(cx, -HZ, -cx, -HZ, 2); arc(-cx, -cz, -Math.PI / 2, -Math.PI, arcN);
+  seg(-HX, -cz, -HX, 0, 3);
+  return P.map(([x, z]) => [+x.toFixed(1), +z.toFixed(1)]);
+}
+
 export const TRACK_DEFS = [
   {
     id: 'apex', name: 'Apex Stadium', theme: 'stadium', laps: 3, width: 26, wallGap: 4,
@@ -65,6 +87,27 @@ export const TRACK_DEFS = [
     difficulty: 3, itemRows: 7, pads: 5,
     zones: [],
     ctrl: [[0, -60], [0, 40], [0, 140], [0, 210], [14, 252], [50, 272], [110, 276], [190, 276], [270, 276], [318, 268], [348, 238], [358, 190], [358, 120], [358, 40], [358, -40], [358, -130], [358, -210], [350, -265], [322, -305], [270, -325], [200, -328], [130, -328], [60, -328], [28, -318], [8, -296], [0, -260], [0, -190], [0, -125]],
+  },
+  {
+    id: 'crater', name: 'Crater Arena', theme: 'desert', look: 'crater', arena: true, laps: 2, width: 150, wallGap: 8,
+    blurb: 'A wide-open impact bowl around a ruined butte. Drive the whole ring; no walls in the middle.',
+    difficulty: 2, itemRows: 6, pads: 4,
+    zones: [{ type: 'sand', u: 0.55, len: 90 }],
+    ctrl: ringCtrl(20, 228, 200, 0.03),
+  },
+  {
+    id: 'foundry', name: 'Neon Foundry', theme: 'town', look: 'foundry', arena: true, laps: 2, width: 118, wallGap: 7,
+    blurb: 'An indoor steel mill at night: furnace glow, catwalks and a wide loop around the crane bay.',
+    difficulty: 3, itemRows: 6, pads: 4,
+    zones: [{ type: 'wet', u: 0.3, len: 70 }],
+    ctrl: roundRectCtrl(150, 215, 110, 8),
+  },
+  {
+    id: 'skyport', name: 'Skyport Circuit', theme: 'town', look: 'skyport', laps: 3, width: 26, wallGap: 12,
+    blurb: 'A cliffside airfield: a long runway straight, hangars and a control tower over the sea.',
+    difficulty: 3, itemRows: 8, pads: 5,
+    zones: [{ type: 'wet', u: 0.6, len: 45 }],
+    ctrl: [[0, 0], [0, 120], [0, 260], [0, 400], [0, 540], [30, 640], [110, 705], [220, 735], [320, 718], [385, 660], [410, 560], [410, 430], [395, 300], [375, 170], [340, 60], [300, -40], [220, -110], [120, -150], [40, -130], [0, -80]],
   },
   {
     id: 'training', name: 'Proving Grounds', theme: 'stadium', laps: 99, width: 30, wallGap: 4, hidden: true, training: true,
