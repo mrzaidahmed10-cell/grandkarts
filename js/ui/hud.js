@@ -7,7 +7,8 @@ import { PAINT_BY_ID } from '../core/vehicles.js';
 const $ = (s, r = document) => r.querySelector(s);
 const TIER_COLORS = ['#7dd3ff', '#ffb02e', '#d27dff'];
 
-const MPH = 2.23694;
+const MPH = 2.23694, KMH = 3.6;
+const getUnits = () => { try { return localStorage.getItem('slipstream.units') || 'mph'; } catch { return 'mph'; } };
 const polar = (cx, cy, r, deg) => { const a = (deg - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
 const arc = (cx, cy, r, a0, a1) => { const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, a1); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
 const A0 = 225, A1 = 495; // 270 degree sweep, gap at the bottom
@@ -58,6 +59,8 @@ export class HUD {
     this.el.rpmArc = $('#g-rpm', root); this.el.nitArc = $('#g-nit', root);
     this.mini = this.el['h-mini'].getContext('2d');
     this.last = {}; this.rpmS = 0;
+    const sp = $('.g-speed', root); if (sp) { sp.style.pointerEvents = 'auto'; sp.style.cursor = 'pointer'; sp.title = 'Tap to switch mph / km/h';
+      sp.addEventListener('click', () => { this.units = (this.units || getUnits()) === 'mph' ? 'kmh' : 'mph'; try { localStorage.setItem('slipstream.units', this.units); } catch {} }); }
   }
   setTrack(trackId) {
     this.track = getTrack(trackId);
@@ -103,9 +106,13 @@ export class HUD {
     set('time', fmtTime(t), (v) => (E['h-time'].textContent = v));
     const best = s.lapTimes.length ? Math.min(...s.lapTimes) : null;
     set('best', best, (v) => (E['h-best'].textContent = v ? 'BEST ' + fmtTime(v) : ''));
-    const mph = Math.round(Math.abs(s.speed) * MPH);
-    set('spd', mph, (v) => (E['h-spd'].textContent = v));
-    const rpm = clamp(s.rpm ?? 0.16, 0, 1.02); this.rpmS += (rpm - this.rpmS) * 0.5;
+    // instruments are damped like real ones (needle ~80 ms, rpm ~50 ms), independent of frame rate
+    const nowT = performance.now(), fdt = Math.min(0.1, (nowT - (this.lastT || nowT)) / 1000); this.lastT = nowT;
+    this.spdS = (this.spdS ?? 0) + (Math.abs(s.speed) - (this.spdS ?? 0)) * (1 - Math.exp(-fdt / 0.08));
+    const units = this.units || (this.units = getUnits()), k = units === 'kmh' ? KMH : MPH;
+    set('spd', Math.round(this.spdS * k), (v) => (E['h-spd'].textContent = v));
+    set('unit', units, (v) => { const u = E['h-spd'].nextElementSibling; if (u) u.textContent = v === 'kmh' ? 'KM/H' : 'MPH'; });
+    const rpm = clamp(s.rpm ?? 0.16, 0, 1.02); this.rpmS += (rpm - this.rpmS) * (1 - Math.exp(-fdt / 0.05));
     E.rpmArc.setAttribute('stroke-dasharray', `${(this.rpmS * 100).toFixed(1)} 100`);
     E.rpmArc.classList.toggle('red', this.rpmS > 0.86);
     set('rpm', Math.round(rpm * 80) * 100, (v) => (E['h-rpm'].textContent = v));

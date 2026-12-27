@@ -210,7 +210,7 @@ export class Race {
   // so overall pace is unchanged but you feel the gear changes: surge, dip at each shift, strong launch in 1st).
   gearbox(k, vf, thr, dt, vmaxEff, inp) {
     const RATIO = GEAR_TOP; // fraction of top speed reached at redline in each gear
-    const top = Math.max(vmaxEff, 12) * 1.04;
+    const top = k.P.vmax * 1.04;   // fixed gearing: speed, gear and rpm always agree, on grass or boosted
     const manual = !!(k.isPlayer && !k.auto && inp && inp.manual);
     let g = k.gear || 1;
     k.shiftT = Math.max(0, (k.shiftT || 0) - dt);
@@ -242,6 +242,7 @@ export class Race {
     let torque = 0.62 + 0.38 * Math.sin(Math.PI * clamp((nr - 0.1) / 0.95, 0, 1) * 0.92 + 0.12);
     const gearBoost = 1.22 - 0.075 * (g - 1);
     let m = gearBoost * torque / 0.98;
+    if (!manual && nr > 1) m *= Math.max(0, 1 - (nr - 1) * 5);   // auto box: engine is on the limiter, boost speed comes from the boost itself
     if (k.shiftT > 0 && k.shiftDir > 0) m *= 0.22; // torque cut during an upshift
     if (manual) {
       if (nr >= 1) { m = 0; const d = 1 - clamp((nr - 1) * 2.5, 0.1, 1) * dt * 2.5; k.vx *= d; k.vz *= d; } // rev limiter: fuel cut + engine braking
@@ -379,7 +380,12 @@ export class Race {
     let mu = SURF_MU[k.surface] * this.gripMul;
     if (zone) mu = Math.min(mu, ZONE_MU[k.zone]);
     if (k.surface === 'road' && !zone && k.boostT > 0) mu *= 1 + 0.9 * k.boostPow;
-    const D0 = P.aLat * 1.12 * mu * (1 - 0.28 * k.brakeP * clamp(vf / 15, 0, 1)) * (1 + 0.3 * Math.min(spr, 1) * Math.min(spr, 1)); // aero downforce
+    const Dmax = P.aLat * 1.12 * mu * (1 + 0.3 * Math.min(spr, 1) * Math.min(spr, 1));   // grip budget incl. aero downforce
+    // friction circle: the tyres have one grip budget shared by accelerating/braking and cornering.
+    // Hard braking or full throttle mid-corner eats into lateral grip (trail-braking understeer, power understeer).
+    const lonDem = k.air ? 0 : Math.abs(a) * (k.boostT > 0 ? 0.5 : 1);
+    const circ = Math.max(0.62, Math.sqrt(Math.max(0, 1 - Math.pow(Math.min(1, lonDem / (1.25 * Dmax)), 2))));
+    const D0 = Dmax * circ;
     const drifting = k.driftState === 2;
     const dirSign = vf >= -0.5 ? 1 : -1;
     let wT;
