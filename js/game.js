@@ -1,6 +1,8 @@
 // Game: owns the renderer and scenes (race / demo / garage), runs the fixed-timestep simulation,
 // the chase camera, kart visuals and effects, and emits a per-frame snapshot for the HUD.
 import * as THREE from 'three';
+import { makeTurret, updateTurret, ShotFx } from './render/weapons.js';
+import { WEAPONS, MAX_HP } from './core/combat.js';
 import { buildWorld } from './render/world.js';
 import { createVehicle, animateVehicle } from './render/vehicles.js';
 import { Effects } from './render/fx.js';
@@ -60,7 +62,7 @@ export class Game {
     this.camMode = clamp(settings.camera | 0, 0, 4);
     this.orbit = { yaw: 0, pitch: 0, drag: false };
     { const cv = this.canvas, o = this.orbit; cv.addEventListener('contextmenu', (e) => e.preventDefault());
-      cv.addEventListener('pointerdown', (e) => { if (e.button === 2) { o.drag = true; cv.setPointerCapture(e.pointerId); } });
+      cv.addEventListener('pointerdown', (e) => { if (e.button === 2 && !this.input?.combat) { o.drag = true; cv.setPointerCapture(e.pointerId); } });
       cv.addEventListener('pointermove', (e) => { if (o.drag) { o.yaw = clamp(o.yaw - e.movementX * 0.006, -3.2, 3.2); o.pitch = clamp(o.pitch + e.movementY * 0.004, -0.5, 0.9); } });
       const up = (e) => { if (e.button === 2) o.drag = false; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', () => (o.drag = false)); }
     this.cam = { yaw: 0, pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 64, shake: 0, init: false, orbit: 0 };
@@ -114,6 +116,7 @@ export class Game {
     if (this.world) { this.world.dispose(); this.world = null; }
     if (this.garage) { this.garage.dispose(); this.garage = null; }
     for (const v of this.visuals.values()) v.dispose?.();
+    this.shotFx?.clear(); this.shotFx = null; this.input.setCombat?.(false); this.aim = null; this.hillMesh = null;
     this.visuals.clear(); this.hazardMeshes.clear(); this.projMeshes.clear(); this.markers = [];
     if (this.scene) this.scene.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose?.(); });
     this.scene = null; this.fx = null; this.race = null; this.cfg = null; this.guide = null;
@@ -163,6 +166,7 @@ export class Game {
       x.fillStyle = '#fff'; x.fillText(String(k.name || '').slice(0, 14), 128, 33);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, depthTest: false })); sp.scale.set(4.2, 1.05, 1); sp.position.y = 3.2; sp.renderOrder = 20; v.root.add(sp);
     }
+    if (this.race?.combat) { const pc = (PAINT_BY_ID[k.color] || {}).accent; vis.turret = makeTurret(v, k.team === 0 ? '#ff4a4a' : k.team === 1 ? '#4a8dff' : (pc || '#ffd21f')); }
     this.visuals.set(k.id, vis);
     return vis;
   }
@@ -187,6 +191,7 @@ export class Game {
     if (cfg.skipCountdown) { race.time = 0; race.state = 'racing'; race.lastCount = 0; }
     this.race = race; if (cfg.hold) race.hold = true;
     this.world.setBoxes(race.boxes);
+    if (race.combat) { this.shotFx = new ShotFx(this.scene, this.fx); this.input.sens = this.settings.aimSens ?? 1; this.input.setCombat(true, this.canvas); const p0 = race.player || race.karts[0]; this.aim = { yaw: p0.h, pitch: 0.14, idle: 0, fov: 64, hit: 0, dmgT: 0, dmgDir: 0 }; this.aimDir = { x: Math.sin(p0.h), y: 0, z: Math.cos(p0.h) }; }
     for (const k of race.karts) { this.makeKartVisual(k); k.px = k.x; k.pz = k.z; k.ph = k.h; }
     this.camMode = clamp(this.settings.camera | 0, 0, CAM_MODES.length - 1); this.orbit.yaw = this.orbit.pitch = 0;
     this.cam.init = false; this.acc = 0;
@@ -337,7 +342,7 @@ export class Game {
     const race = this.race;
     while (this.acc >= DT && steps < 6) {
       for (const k of race.karts) { k.px = k.x; k.pz = k.z; k.ph = k.h; }
-      if (race.player && this.mode === 'race') Object.assign(race.input, this.input.poll(DT));
+      if (race.player && this.mode === 'race') { Object.assign(race.input, this.input.poll(DT)); if (race.combat && this.aimDir) race.input.aim = this.aimDir; }
       race.step(DT);
       if (this.rec && this.rec.f.length < 12000 && (this.rec.n++ & 1) === 0) this.recordFrame(race);
       this.cfg.onStep?.(race, DT);
@@ -388,6 +393,7 @@ export class Game {
     this.world.update(dt, t, cam, this.focusPos());
     if (this.weather) { const fk0 = this.focusKart(); this.weather.update(dt, t, this.focusPos(), Math.abs(fk0.speed), fk0.h, { fog: this.scene.fog, sun: this.world.sun, hemi: this.world.hemi }); }
     this.fx.update(dt);
+    if (this.shotFx) { this.shotFx.update(dt, race.combat ? race.combat.shots : [], t); this.updateHill(race, t); }
     // gate countdown lights
     if (this.mode === 'race' && race.state === 'countdown') { const n = Math.ceil(-race.time); this.world.gate.setLights(clamp(4 - n, 0, 3)); }
     else if (this.mode === 'race' && race.time < 1.6 && race.time >= 0) this.world.gate.setLights(4);
@@ -455,6 +461,7 @@ export class Game {
     const hoodHide = k.isPlayer && this.mode === 'race' && CAM_MODES[this.camMode ?? 0].hood && !this.input.state.look && !k.finished;
     const inCockpit = k.isPlayer && this.mode === 'race' && CAM_MODES[this.camMode ?? 0].cockpit && !this.input.state.look && !k.finished;
     v.head.visible = !inCockpit;
+    if (vis.turret) updateTurret(vis.turret, k, h, dt || 0.016, !k.out && !k.dead && !(k.isPlayer && this.aim && this.aim.fov < 40));
     if (k.out) { root.visible = false; return; }
     root.visible = hoodHide ? false : k.invulnT > 0 && k.shieldT <= 0 && k.spinT <= 0 ? Math.floor(t * 14) % 2 === 0 : true;
     animateVehicle(v, { speed: k.speed, steer: k.steer, dt: dt || 0.016, boost: k.boostT > 0 ? clamp(k.boostT * 1.4, 0, 1) : 0, lookBack: k.isPlayer && this.input.state.look });
@@ -628,6 +635,42 @@ export class Game {
     cam.up.set(0, 1, 0); cam.lookAt(tx, ty, tz); cam.rotateZ(ph.roll);
     if (cam.fov !== ph.fov) { cam.fov = ph.fov; cam.updateProjectionMatrix(); }
   }
+  /** Over-the-shoulder aiming camera. The crosshair (screen centre) decides where the turret shoots. */
+  combatCamera(dt, t, k, kp) {
+    const cam = this.camera, A = this.aim, race = this.race, D = Math.min(0.05, dt || 0.016), W = WEAPONS[k.wpn];
+    const look = this.input.takeLook(), zoomed = k.zoomed;
+    const sens = zoomed ? 0.4 : 1;
+    A.yaw -= look.x * sens; A.pitch = clamp(A.pitch + look.y * sens, -0.55, 0.75);
+    if (A.recoil) { A.pitch = clamp(A.pitch + A.recoil * 0.0 - 0, -0.55, 0.75); A.kick = (A.kick || 0) + A.recoil; A.recoil = 0; }
+    A.kick = (A.kick || 0) * Math.exp(-D * 9);
+    if (Math.abs(look.x) + Math.abs(look.y) > 0.0005) A.idle = 0; else A.idle += D;
+    if (A.idle > 1.6 && !zoomed && Math.abs(k.speed) > 8 && !this.input.state.fire) A.yaw += wrapPi(k.h - A.yaw) * (1 - Math.exp(-D * 1.4));   // drift back behind the kart when you stop aiming
+    A.dmgT = Math.max(0, (A.dmgT || 0) - D); A.hit = Math.max(0, (A.hit || 0) - D);
+    const fovT = zoomed ? W.zoom : 64 + clamp(Math.abs(k.speed) / k.P.vmax, 0, 1.3) * 6;
+    A.fov += (fovT - A.fov) * (1 - Math.exp(-D * 12)); cam.fov = A.fov; cam.updateProjectionMatrix();
+    const pitch = A.pitch - (A.kick || 0), cp = Math.cos(pitch), dir = new THREE.Vector3(Math.sin(A.yaw) * cp, -Math.sin(pitch), Math.cos(A.yaw) * cp);   // view direction (positive pitch = look down)
+    const piv = new THREE.Vector3(kp.x, kp.y + 2.3, kp.z);
+    const rightV = new THREE.Vector3(-Math.cos(A.yaw), 0, Math.sin(A.yaw));
+    const back = zoomed ? 2.0 : 7.2 + clamp(Math.abs(k.speed) / k.P.vmax, 0, 1.2) * 1.6;
+    let pos = piv.clone().addScaledVector(dir, -back).addScaledVector(rightV, zoomed ? -0.5 : -1.5); pos.y += zoomed ? 0.9 : 1.1;
+    if (pos.y < 0.9) pos.y = 0.9;
+    if (k.dead) { pos.y += 2.5; }
+    const sh = this.cam.shake; let ox = 0, oy = 0; if (sh > 0.01) { ox = (Math.random() - 0.5) * sh * 0.25; oy = (Math.random() - 0.5) * sh * 0.25; this.cam.shake = sh * Math.exp(-D * 9); }
+    if (!A.p) A.p = pos.clone(); A.p.lerp(pos, 1 - Math.exp(-D * 30));
+    cam.position.set(A.p.x + ox, A.p.y + oy, A.p.z); cam.lookAt(A.p.x + dir.x * 40, A.p.y + dir.y * 40, A.p.z + dir.z * 40);
+    cam.updateMatrixWorld(true);
+    // aim point: nearest enemy sphere along the crosshair ray, else the ground / far point
+    const o = cam.position, dv = new THREE.Vector3(); cam.getWorldDirection(dv);
+    let tHit = dv.y < -0.02 ? Math.min(200, -o.y / dv.y) : 160;
+    const own = race.player;
+    for (const e of race.karts) {
+      if (e === own || e.dead || e.out) continue; if (own && own.team >= 0 && e.team === own.team) continue;
+      const cx = e.x - o.x, cy = 0.9 + (e.y || 0) - o.y, cz = e.z - o.z, t0 = cx * dv.x + cy * dv.y + cz * dv.z; if (t0 < 2 || t0 > 420) continue;
+      const d2 = cx * cx + cy * cy + cz * cz - t0 * t0; if (d2 < 2.2 * 2.2 && t0 < tHit) tHit = t0;
+    }
+    if (own) { const mx = own.x, my = 1.85 + (own.y || 0), mz = own.z; const px = o.x + dv.x * tHit, py = o.y + dv.y * tHit, pz = o.z + dv.z * tHit; const ax = px - mx, ay = py - my, az = pz - mz, l = Math.hypot(ax, ay, az) || 1; this.aimDir = { x: ax / l, y: ay / l, z: az / l }; }
+  }
+
   updateCamera(dt, t, alpha) {
     if (this.photo) return this.photoCamera();
     if (this.replay && this.replay.cam !== 0) return this.replayCamera(dt, t);
@@ -636,6 +679,7 @@ export class Game {
     const k = this.focusKart();
     const vis = this.visuals.get(k.id); if (!vis) return;
     const kp = vis.v.root.position;
+    if (race?.combat && this.aim && this.mode === 'race' && !k.finished) return this.combatCamera(dt, t, k, kp);
     if (this.mode === 'demo') return this.demoCamera(dt, t, k, kp, k.ph + wrapPi(k.h - k.ph) * alpha);
     const D = dt || 0.016;
     const M = CAM_MODES[this.camMode ?? 0];
@@ -763,7 +807,7 @@ export class Game {
         case 'hit': if (k) { if (mine) { this.input.rumble(1, 0.8, 480); a.sfx('hit'); this.cam.shake = 1.4; } this.fx.burst(k.x, 0.8, k.z, e.kind === 'oil' ? '#b58aff' : '#ffb02e', 22); } break;
         case 'wall': if (mine) { this.input.rumble(clamp(e.power / 10, 0.3, 1), 0.4, 200); a.sfx('wall', { power: e.power }); this.cam.shake = Math.max(this.cam.shake, clamp(e.power / 12, 0.3, 1.1)); } if (k) for (let i = 0; i < 8; i++) this.fx.spark(k.x, 0.6, k.z, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, '#ffd27a'); break;
         case 'bump': { const near = player && Math.hypot(player.x - e.x, player.z - e.z) < 30; if (near) { a.sfx('bump'); if (e.a === pid || e.b === pid) this.input.rumble(clamp(e.power / 12, 0.2, 0.8), 0.5, 160); } for (let i = 0; i < 6; i++) this.fx.spark(e.x, 0.7, e.z, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, '#fff0b0'); break; }
-        case 'explosion': this.fx.explosion(e.x, e.z); a.sfx('explosion'); if (player && Math.hypot(player.x - e.x, player.z - e.z) < 25) this.cam.shake = 1.5; break;
+        case 'explosion': if (e.big && this.shotFx) this.shotFx.blast(e); else this.fx.explosion(e.x, e.z); a.sfx('explosion'); if (player && Math.hypot(player.x - e.x, player.z - e.z) < 25) this.cam.shake = 1.5; break;
         case 'projectile-hit': this.fx.burst(e.x, 1, e.z, '#46ffe0', 24); break;
         case 'shield': if (mine) a.sfx('shield'); break;
         case 'pulse': this.fx.burst(e.x, 0.8, e.z, '#7df9ff', 50); this.fx.burst(e.x, 0.4, e.z, '#ffffff', 24); if (this.focusKart().id === e.id || Math.hypot(this.focusKart().x - e.x, this.focusKart().z - e.z) < 32) this.cam.shake = Math.max(this.cam.shake, 0.6); break;
@@ -779,7 +823,15 @@ export class Game {
         case 'elim': a.sfx(mine ? 'hit' : 'wall', { power: 6 }); this.fx.burst(e.x, 0.6, e.z, '#ff4fa8', 22); if (mine) this.cam.shake = 1.0; break;
         case 'slingshot': if (mine) { a.sfx('boost'); this.cam.shake = Math.max(this.cam.shake, 0.4); } break;
         case 'draft-full': if (mine) a.sfx('tier', { tier: 1 }); break;
-        case 'respawn': if (mine) a.sfx('respawn'); break;
+        case 'respawn': if (mine) a.sfx('respawn'); if (k && race.combat) this.fx.burst(k.x, 1, k.z, '#7df9ff', 26); break;
+        case 'shot': if (this.shotFx) { this.shotFx.tracer(e); const near = player && Math.hypot(player.x - e.ox, player.z - e.oz) < 90; if (mine || near) a.sfx(e.rocket ? 'rocket' : 'shoot', { wpn: e.wpn, gain: mine ? 1 : 0.4 }); if (mine) { this.input.rumble(e.wpn === 0 ? 0.1 : 0.5, e.wpn === 0 ? 0.3 : 0.9, e.wpn === 0 ? 40 : 160); if (this.aim) this.aim.recoil = (this.aim.recoil || 0) + [0.004, 0.03, 0.05, 0.04][e.wpn]; this.cam.shake = Math.max(this.cam.shake, [0.08, 0.35, 0.45, 0.55][e.wpn]); } } break;
+        case 'dmg': if (mine && this.aim) { this.aim.dmgT = 0.6; this.aim.dmgDir = Math.atan2(e.dirx, e.dirz); this.input.rumble(0.4, 0.6, 180); this.cam.shake = Math.max(this.cam.shake, 0.5); a.sfx('hit'); }
+          if (e.from === pid && this.aim) { this.aim.hit = 0.25; a.sfx('tier', { tier: e.weapon === 'sniper' || e.weapon === 'rpg' ? 3 : 1 }); }
+          if (k) this.fx.burst(e.x, e.y, e.z, '#ff8a3a', 6); break;
+        case 'kill': if (this.aim && e.killer === pid) a.sfx('finish'); break;
+        case 'weapon': if (mine) a.sfx('ui-move'); break;
+        case 'reload': if (mine) a.sfx('ui-back'); break;
+        case 'heal': if (k) this.fx.burst(k.x, 1.5, k.z, '#5dff9a', 16); if (mine) a.sfx('box'); break;
       }
       this.cfg.onEvent?.(e, race);
     }
@@ -803,6 +855,32 @@ export class Game {
     }
   }
 
+  combatSnap(race, p) {
+    const C = race.combat, W = WEAPONS[p.wpn], A = this.aim || {};
+    const feed = C.feed.filter((f) => race.time - f.t < 7).slice(-5);
+    return { mode: C.mode, name: C.def.name, unit: C.def.unit, target: C.target, timeLeft: C.timeLeft, timed: !!C.timeLimit, teams: C.def.teams, teamScore: C.teamScore, myTeam: p.team,
+      hp: p.hp, maxHp: MAX_HP, wpn: p.wpn, wname: W.name, wcolor: W.color, ammo: p.ammo[p.wpn], mag: W.mag, reloadT: p.reloadT, reload: W.reload, zoomed: !!p.zoomed, zoomFov: W.zoom,
+      dead: !!p.dead, respawnT: Math.max(0, p.respawnT), lives: p.lives, kills: p.kills, deaths: p.deaths, score: C.mode === 'koth' ? Math.floor(p.hillT) : p.kills,
+      killer: p.lastHitBy ? race.kartById(p.lastHitBy)?.name : null, hit: A.hit || 0, dmgT: A.dmgT || 0, dmgDir: A.dmgDir || 0, feed, board: C.board(), zone: C.zone ? { x: C.zone.x, z: C.zone.z, r: C.zone.r, holder: C.zone.holder, contested: C.zone.contested } : null,
+      done: C.done, wins: C.winnerId === p.id, slots: WEAPONS.map((w, i) => ({ n: w.name, c: w.color, a: p.ammo[i], m: w.mag })), pad: this.input.device === 'gamepad', touch: this.input.onscreen,
+      locked: !!document.pointerLockElement };
+  }
+
+  updateHill(race, t) {
+    const Z = race.combat?.zone;
+    if (!Z) return;
+    if (!this.hillMesh) {
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 64), new THREE.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.25;
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.22;
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 60, 32, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd21f', transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); beam.position.y = 30;
+      g.add(ring, disc, beam); g.userData = { ring, disc, beam }; this.scene.add(g); this.hillMesh = g;
+    }
+    const g = this.hillMesh, col = Z.contested ? '#ff4a4a' : Z.holder ? '#5dff9a' : '#ffd21f';
+    g.position.set(Z.x, 0, Z.z); g.scale.set(Z.r, 1, Z.r); g.userData.beam.scale.set(0.97 + Math.sin(t * 2) * 0.02, 1, 0.97);
+    for (const m of [g.userData.ring, g.userData.disc, g.userData.beam]) m.material.color.set(col);
+  }
+
   // ------------------------------------------------------------ HUD snapshot
   snapshot() {
     const race = this.race, p = race.player || race.karts[0];
@@ -820,6 +898,7 @@ export class Game {
       karts: race.karts.map((k) => ({ id: k.id, x: k.x, z: k.z, h: k.h, color: k.color, isPlayer: k.isPlayer, rank: k.rank, name: k.name, prog: k.prog, finished: k.finished, team: k.team, out: k.out })),
       order: race.order.map((k) => ({ id: k.id, name: k.name, isPlayer: k.isPlayer, color: k.color, rank: k.rank, team: k.team, lap: Math.max(1, Math.min(race.laps, k.lapsDone + 1)), finished: k.finished })),
       player: p,
+      combat: race.combat ? this.combatSnap(race, p) : null,
     };
   }
 }

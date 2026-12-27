@@ -9,6 +9,8 @@ import { Coach, $, $$ } from './ui/helpers.js';
 import { screens } from './ui/screens.js';
 import { screens2 } from './ui/screens2.js';
 import { screens3 } from './ui/screens3.js';
+import { screens4 } from './ui/screens4.js';
+import { COMBAT_MODES } from './core/combat.js';
 import { evaluate, applyResult, liveStates, totalStars, EVENT_BY_ID } from './core/career.js';
 import { updateLife, checkAchievements } from './core/achievements.js';
 import { settleRace } from './core/economy.js';
@@ -233,6 +235,20 @@ class App {
     store.update(patch);
   }
 
+  async runCombat(opts) {
+    const o = { ...opts }, M = COMBAT_MODES[o.mode];
+    this.lastRun = () => this.runCombat(o);
+    const skills = this.fieldFor(o.difficulty).slice(0, o.bots);
+    const entries = this.buildField(skills, (Math.random() * 1e6) | 0);
+    if (M.teams) entries.forEach((e, i) => (e.team = i % 2));
+    const res = await this.playRace({ trackId: o.track, laps: M.race ? 3 : 999, items: true, rubber: 0.3, entries, raceMode: o.mode, weather: o.weather, tod: o.tod || 'default', hud: { combat: true } });
+    if (!res) return;
+    if (M.race) { const { summary, delta } = this.finishRace(res, { mode: 'quick', difficulty: o.difficulty }); return this.screenResults({ ...res, summary, delta }); }
+    const C = res.race.combat, board = C.board(), me = board.find((r) => r.isPlayer), won = !!(me && (M.teams ? me.team === board[0].team : board[0].isPlayer));
+    const coins = 30 + me.kills * 6 + (won ? 70 : 0), p = store.profile;
+    store.update({ coins: Math.min(9999999, (p.coins || 0) + coins), lifetimeCoins: (p.lifetimeCoins || 0) + coins });
+    this.screenCombatResults({ board, mode: o.mode, summary: { coins }, again: () => this.runCombat(o) });
+  }
   async runElim(opts) {
     const o = { ...opts };
     this.lastRun = () => this.runElim(o);
@@ -390,7 +406,7 @@ class App {
     this.screenCupResults(cup);
   }
 }
-Object.assign(App.prototype, screens, screens2, screens3);
+Object.assign(App.prototype, screens, screens2, screens3, screens4);
 
 async function boot() {
   const boot = $('#boot'); $('.boot-logo', boot).innerHTML = logoMark;

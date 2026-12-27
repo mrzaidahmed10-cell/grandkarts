@@ -554,6 +554,11 @@ export class Audio {
         this.duckMusic(0.2, 0.7);
         this.noise(0.8, { gain: 0.3 * v, f0: 500, f1: 5200, q: 0.7, attack: 0.06 }); this.tone(180, 0.6, { type: 'sawtooth', gain: 0.1 * v, slide: 700, filter: { type: 'lowpass', f: 1500, q: 1 } });
         this.tone(1200, 0.35, { type: 'sine', gain: 0.06 * v, slide: 1800, when: 0.05 }); this.thump(55, 0.25, 0.25 * v); break;
+      case 'shoot': { const g = (p.gain ?? 1) * v;
+        if (p.wpn === 0) { this.noise(0.06, { gain: 0.16 * g, f0: 3800, f1: 900, q: 0.8, type: 'bandpass' }); this.thump(110, 0.05, 0.14 * g, 0.01); }
+        else if (p.wpn === 1) { this.noise(0.22, { gain: 0.34 * g, f0: 2600, f1: 220, q: 0.6 }); this.thump(70, 0.22, 0.42 * g, 0.02); }
+        else { this.noise(0.5, { gain: 0.3 * g, f0: 5200, f1: 300, q: 0.5 }); this.tone(1900, 0.09, { type: 'square', gain: 0.07 * g, slide: -1500 }); this.thump(55, 0.35, 0.4 * g, 0.03); }
+        break; }
       case 'rocket': this.noise(1.0, { gain: 0.34 * v, f0: 400, f1: 4800, q: 0.6, attack: 0.08 }); this.tone(120, 0.9, { type: 'sawtooth', gain: 0.12 * v, slide: 900, filter: { type: 'lowpass', f: 2000 } }); this.thump(50, 0.4, 0.35 * v, 0.05); break;
       case 'tier': {
         const n = p.tier || 1, f = [660, 880, 1175][clamp(n - 1, 0, 2)];

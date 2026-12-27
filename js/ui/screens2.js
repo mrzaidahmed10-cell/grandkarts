@@ -52,7 +52,7 @@ export const screens2 = {
           ${item('party', ICON2.party, 'Party Race', 'Race friends online with a code')}
           ${item('garage', ICON2.shop, 'Garage', 'Cars · paint · liveries')}
           <div class="m4-modes"><span class="m4-h">More modes</span>
-            ${mode('elim', ICON.flag, 'Elimination')}${mode('team', ICON2.team, 'Team Battle')}${mode('gp', ICON.trophy, 'Grand Prix')}${mode('time', ICON.clock, 'Time Trial')}
+            ${mode('combat', ICON.flag, 'Combat')}${mode('elim', ICON.flag, 'Elimination')}${mode('team', ICON2.team, 'Team Battle')}${mode('gp', ICON.trophy, 'Grand Prix')}${mode('time', ICON.clock, 'Time Trial')}
           </div>
         </nav>
         <aside class="m4-side">
@@ -64,7 +64,7 @@ export const screens2 = {
       <footer class="m-foot"><button class="btn sm ghost" data-act="help">${ICON.help} How to play</button><button class="btn sm ghost" data-act="settings">${ICON.gear} Settings</button><span class="grow"></span>${store.signedIn ? '<button class="btn sm ghost" data-act="logout">Sign out</button>' : '<button class="btn sm ghost" data-act="signup">Create account to save online</button>'}</footer>
     </div>`);
     this.audio.startMusicOnce('menu');
-    this.bind(el, { career: () => this.screenCareer(), elim: () => this.screenSetup('elim'), ach: () => this.screenAchievements(), quick: () => this.screenSetup('quick'), team: () => this.screenSetup('team'), party: () => this.screenParty(), gp: () => this.screenSetup('gp'), time: () => this.screenSetup('time'), garage: () => this.screenGarage(), quests: () => this.screenQuests(), records: () => this.screenRecords(), help: () => this.screenHelp(), settings: () => this.screenSettings(),
+    this.bind(el, { combat: () => this.screenCombat(), career: () => this.screenCareer(), elim: () => this.screenSetup('elim'), ach: () => this.screenAchievements(), quick: () => this.screenSetup('quick'), team: () => this.screenSetup('team'), party: () => this.screenParty(), gp: () => this.screenSetup('gp'), time: () => this.screenSetup('time'), garage: () => this.screenGarage(), quests: () => this.screenQuests(), records: () => this.screenRecords(), help: () => this.screenHelp(), settings: () => this.screenSettings(),
       logout: async () => { await store.logout(); this.screenTitle(); }, signup: () => this.screenTitle() });
     $('.play', el)?.focus({ preventScroll: true });
   },

@@ -4,9 +4,10 @@ import { clamp, damp } from './core/util.js';
 export class Input {
   constructor() {
     this.keys = new Set();
-    this.touch = { left: false, right: false, brake: false, drift: false, item: false, gas: false, jump: false, up: false, dn: false };
+    this.touch = { fire: false, zoom: false, wnext: false, left: false, right: false, brake: false, drift: false, item: false, gas: false, jump: false, up: false, dn: false };
     this.wheelAngle = 0; this.wheelMax = 1.9; this.wheelHeld = false; this.gasV = 0; this.brakeV = 0; this.onscreen = false; this.scheme = 'buttons';
-    this.state = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, reset: false, look: false, jump: false, gearUp: false, gearDn: false, manual: false };
+    this.state = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, reset: false, look: false, jump: false, gearUp: false, gearDn: false, manual: false, fire: false, zoom: false, wpnNext: false, wpnPrev: false, wpnSlot: -1 };
+    this.combat = false; this.lookX = 0; this.lookY = 0; this.mouseBtn = { l: false, r: false }; this.sens = 1;
     this.device = 'keyboard';
     this.listeners = {};
     this.kbSteer = 0; this.btnSteer = 0; this.autoGas = false;
@@ -23,7 +24,12 @@ export class Input {
       if (e.code === 'KeyR') { this.resetFlag = true; this.emit('reset'); }
     });
     addEventListener('keyup', (e) => this.keys.delete(norm(e)));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => { this.keys.clear(); this.mouseBtn.l = this.mouseBtn.r = false; });
+    // combat: mouse aims (pointer lock), left = fire, right = zoom, wheel = weapon
+    addEventListener('mousemove', (e) => { if (this.combat && document.pointerLockElement) { this.lookX += e.movementX * 0.0024 * this.sens; this.lookY += e.movementY * 0.0024 * this.sens; this.device = 'keyboard'; } });
+    addEventListener('mousedown', (e) => { if (!this.combat) return; if (e.target.closest && e.target.closest('#ui, #dock, [data-tc]')) return; if (e.button === 0) this.mouseBtn.l = true; if (e.button === 2) this.mouseBtn.r = true; if (!document.pointerLockElement && this.lockEl) { try { this.lockEl.requestPointerLock(); } catch {} } });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseBtn.l = false; if (e.button === 2) this.mouseBtn.r = false; });
+    addEventListener('wheel', (e) => { if (this.combat && document.pointerLockElement) { this.wheelAcc = (this.wheelAcc || 0) + Math.sign(e.deltaY); } }, { passive: true });
     this.bindTouch();
     this.rumbleOn = true; this.navT = 0; this.navHeld = {}; this.navLast = 0;
     addEventListener('gamepadconnected', (e) => { this.device = 'gamepad'; this.emit('padconnect', e.gamepad.id || 'Controller'); });
@@ -37,7 +43,7 @@ export class Input {
 
   // On-screen controls (pointer events, so they work with touch and mouse): buttons, pedals and a steering wheel.
   bindTouch() {
-    const map = { 'tc-left': 'left', 'tc-right': 'right', 'tc-brake': 'brake', 'tc-drift': 'drift', 'tc-item': 'item', 'tc-gas': 'gas', 'tc-jump': 'jump', 'tc-up': 'up', 'tc-dn': 'dn' };
+    const map = { 'tc-left': 'left', 'tc-right': 'right', 'tc-brake': 'brake', 'tc-drift': 'drift', 'tc-item': 'item', 'tc-gas': 'gas', 'tc-jump': 'jump', 'tc-up': 'up', 'tc-dn': 'dn', 'tc-fire': 'fire', 'tc-zoom': 'zoom', 'tc-wnext': 'wnext' };
     const set = (k, v, pt) => { this.touch[k] = v; if (pt === 'touch' && v) this.device = 'touch'; if (v && k === 'item') this.emit('touch-item'); };
     document.addEventListener('pointerdown', (e) => {
       const el = e.target.closest && e.target.closest('[data-tc]'); if (!el) return;
@@ -62,6 +68,29 @@ export class Input {
     }
   }
 
+  /** Turn combat controls on/off (mouse capture, extra on-screen buttons, drag-to-aim area). */
+  setCombat(on, lockEl) {
+    this.combat = !!on; this.lockEl = lockEl || this.lockEl; this.lookX = this.lookY = 0; this.mouseBtn.l = this.mouseBtn.r = false;
+    document.body.classList.toggle('combat', !!on);
+    if (!on && document.pointerLockElement) { try { document.exitPointerLock(); } catch {} }
+    let z = document.getElementById('combat-touch');
+    if (on && !z) {
+      z = document.createElement('div'); z.id = 'combat-touch';
+      z.innerHTML = '<div id="ct-look"></div><button id="tc-fire" data-tc class="tcb fire">FIRE</button><button id="tc-zoom" data-tc class="tcb zoom">ZOOM</button><button id="tc-wnext" data-tc class="tcb wpn">SWAP</button>';
+      document.body.appendChild(z);
+      for (const [id, key] of [['tc-fire', 'fire'], ['tc-zoom', 'zoom'], ['tc-wnext', 'wnext']]) {
+        const b = z.querySelector('#' + id), on = (v) => (e) => { e.preventDefault(); this.touch[key] = v; if (v && e.pointerType === 'touch') this.device = 'touch'; };
+        b.addEventListener('pointerdown', on(true)); b.addEventListener('pointerup', on(false)); b.addEventListener('pointercancel', on(false)); b.addEventListener('pointerleave', on(false));
+      }
+      const L = z.querySelector('#ct-look'); let id = null, lx = 0, ly = 0;
+      L.addEventListener('pointerdown', (e) => { id = e.pointerId; lx = e.clientX; ly = e.clientY; try { L.setPointerCapture(id); } catch {} if (e.pointerType === 'touch') this.device = 'touch'; });
+      L.addEventListener('pointermove', (e) => { if (e.pointerId !== id) return; this.lookX += (e.clientX - lx) * 0.006 * this.sens; this.lookY += (e.clientY - ly) * 0.005 * this.sens; lx = e.clientX; ly = e.clientY; });
+      const end = (e) => { if (e.pointerId === id) id = null; }; L.addEventListener('pointerup', end); L.addEventListener('pointercancel', end);
+    }
+    if (!on && z) z.remove();
+  }
+  takeLook() { const r = { x: this.lookX, y: this.lookY }; this.lookX = this.lookY = 0; return r; }
+
   pad() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const p of pads) if (p && p.connected) return p;
@@ -78,6 +107,13 @@ export class Input {
     let look = k.has('KeyC') || k.has('KeyB');
     let jump = k.has('KeyJ') || k.has('KeyN');
     let gUp = k.has('KeyX') || k.has('BracketRight'), gDn = k.has('KeyZ') || k.has('KeyQ') || k.has('BracketLeft');
+    let fire = false, zoom = false, wNext = false, wPrev = false, wSlot = -1;
+    if (this.combat) {   // combat keys: LMB/F fire, RMB/G zoom, 1-4 / E / Q / wheel weapons, Shift = item-less so it jumps
+      fire = this.mouseBtn.l || k.has('KeyF'); zoom = this.mouseBtn.r || k.has('KeyG');
+      wNext = k.has('KeyE') || (this.wheelAcc || 0) > 0; wPrev = k.has('KeyQ') || (this.wheelAcc || 0) < 0; this.wheelAcc = 0;
+      for (let i = 0; i < 4; i++) if (k.has('Digit' + (i + 1))) wSlot = i;
+      item = false; gDn = k.has('KeyZ'); jump = jump || k.has('ShiftLeft') || k.has('ShiftRight');
+    }
     // keyboard steering ramps for finer control
     const rate = steerT === 0 ? 11 : 5.2;
     this.kbSteer += (steerT - this.kbSteer) * damp(rate, dt);
@@ -98,6 +134,12 @@ export class Input {
         steer = clamp(gs + (dr ? 1 : 0) - (dl ? 1 : 0), -1, 1);
         thr = Math.max(rt, a ? 1 : 0); brk = Math.max(lt, b ? 1 : 0);
         drift = !!(rb || x); item = !!y; jump = !!lb; gUp = !!p.buttons[12]?.pressed; gDn = !!p.buttons[13]?.pressed; look = !!(p.buttons[10]?.pressed || p.buttons[11]?.pressed);
+        if (this.combat) {   // RT fire, LT zoom, A gas, B brake, right stick aims, Y/D-pad ◂▸ weapon
+          const rs2 = this.stick(p, 2, 3, 0.12), zs = zoom ? 0.45 : 1;
+          this.lookX += rs2.x * 2.9 * dt * zs * this.sens; this.lookY += rs2.y * 2.2 * dt * zs * this.sens;
+          fire = rt > 0.35; zoom = lt > 0.35; thr = a ? 1 : 0; brk = b ? 1 : 0; steer = clamp(gs, -1, 1);
+          wNext = !!y || !!dr; wPrev = !!dl; item = false; look = false; gUp = gDn = false;
+        }
         const edge = (n, i) => { const v = !!p.buttons[i]?.pressed, r = v && !this.padPrev[n]; this.padPrev[n] = v; return r; };
         if (edge('start', 9)) this.emit('pause');
         if (edge('back', 8)) { this.resetFlag = true; this.emit('reset'); }
@@ -131,6 +173,7 @@ export class Input {
     }
 
     s.steer = Math.sign(steer) * Math.pow(Math.min(1, Math.abs(steer)), 1.35); s.throttle = thr; s.brake = brk; s.drift = !!drift; s.item = !!item; s.look = !!look; s.jump = !!jump; s.gearUp = !!gUp; s.gearDn = !!gDn; s.manual = !!this.manual;
+    s.fire = !!(fire || this.touch.fire); s.zoom = !!(zoom || this.touch.zoom); s.wpnNext = !!(wNext || (this.touch.wnext)); s.wpnPrev = !!wPrev; s.wpnSlot = wSlot;
     s.reset = !!this.resetFlag; this.resetFlag = false;
     return s;
   }

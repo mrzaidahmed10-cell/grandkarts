@@ -1,4 +1,5 @@
 // In-race HUD: position, lap, timer, speed, drift meter, item slot, minimap, standings, banners.
+import { CombatHud } from './combathud.js';
 import { getTrack } from '../core/tracks.js';
 import { fmtTime, ordinal, clamp } from '../core/util.js';
 import { ITEM_ICONS } from './icons.js';
@@ -55,6 +56,7 @@ export class HUD {
         <div class="drift-meter" id="h-drift"><i></i><u></u><u></u></div>
       </div>
       <div class="speedlines" id="h-lines"></div><div class="vignette" id="h-vig"></div>`;
+    this.combat = new CombatHud(root); CombatHud.inst = this.combat;
     for (const id of ['h-pos', 'h-pos-s', 'h-total', 'h-stand', 'h-lap', 'h-laps', 'h-time', 'h-best', 'h-mini', 'h-item', 'h-item-ic', 'h-item-ct', 'h-item-name', 'h-count', 'h-msg', 'h-wrong', 'h-spd', 'h-gear', 'h-rpm', 'h-rpm', 'g-rpm', 'g-nit', 'h-drift', 'h-surf', 'h-lines', 'h-vig', 'h-wx', 'h-team', 'h-gauge', 'h-jump', 'h-mode', 'h-sl', 'h-elim', 'h-draft', 'h-obj'].filter((x) => x !== 'g-rpm' && x !== 'g-nit')) this.el[id] = $('#' + id, root);
     this.el.rpmArc = $('#g-rpm', root); this.el.nitArc = $('#g-nit', root);
     this.mini = this.el['h-mini'].getContext('2d');
@@ -81,7 +83,7 @@ export class HUD {
     el.className = 'hud-obj' + (list && list.length ? ' on' : '');
     el.innerHTML = (list || []).map((o) => `<div class="ob ${o.state}"><i>${o.state === 'ok' ? '✓' : o.state === 'fail' ? '✕' : '○'}</i><span>${o.text}</span></div>`).join('');
   }
-  show(v) { this.root.classList.toggle('on', v); }
+  show(v) { this.root.classList.toggle('on', v); if (!v) this.combat?.show(false); }
   set(k, v, fn) { if (this.last[k] !== v) { this.last[k] = v; fn(v); } }
 
   message(text, cls = '', ms = 1800) {
@@ -90,6 +92,8 @@ export class HUD {
   }
 
   update(s, opts = {}) {
+    this.combat.update(s.combat, s);
+
     const E = this.el, set = this.set.bind(this);
     set('pos', s.rank, (v) => { E['h-pos'].textContent = v; E['h-pos-s'].textContent = ordinal(v).replace(/\d+/, ''); });
     set('total', s.total, (v) => (E['h-total'].textContent = '/ ' + v));
