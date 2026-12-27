@@ -4,6 +4,7 @@ import { clamp, wrapPi, damp, rng } from './util.js';
 import { physicsFor } from './vehicles.js';
 import { zoneAt } from './tracks.js';
 import { makeAI, aiInput } from './ai.js';
+import { Combat, isCombatMode, COMBAT_MODES } from './combat.js';
 
 export const COUNTDOWN = 3.0;
 const DRIFT_TIERS = [
@@ -88,7 +89,7 @@ export class Race {
   constructor(opts) {
     this.track = opts.track;
     this.mode = opts.mode || 'race'; // race | time | tutorial | qualify | elim
-    this.laps = this.mode === 'elim' ? 999 : (opts.laps ?? this.track.laps);
+    this.laps = this.mode === 'elim' || (isCombatMode(this.mode) && !COMBAT_MODES[this.mode].race) ? 999 : (opts.laps ?? this.track.laps);
     this.elim = this.mode === 'elim' ? { next: 26, every: 17, left: 0 } : null; this.elimDone = false;
     this.rubber = opts.rubber ?? 0;
     this.rnd = rng(opts.seed ?? 1234);
@@ -96,6 +97,7 @@ export class Race {
     this.forceItem = opts.forceItem || null;
     this.karts = opts.entries.map((e, i) => new Kart({ ...e, seed: opts.seed ?? 1 }, e.slot ?? i, this.track));
     this.player = this.karts.find((k) => k.isPlayer) || null;
+    this.combat = isCombatMode(this.mode) ? new Combat(this, opts) : null;
     this.time = -COUNTDOWN;
     this.state = 'countdown'; // countdown | racing | finished
     this.events = [];
@@ -144,12 +146,14 @@ export class Race {
       let inp;
       if (k.isPlayer && !k.auto) inp = this.input;
       else inp = raceLive ? aiInput(k, this, dt) : { steer: 0, throttle: 0, brake: 0, drift: false, item: false };
+      if (this.combat && !(k.isPlayer && !k.auto) && raceLive) inp = this.combat.aiDrive(k, inp);
       this.stepKart(k, inp, dt, raceLive);
     }
     this.collideKarts();
     this.stepHazards(dt);
     this.stepProjectiles(dt);
     this.stepPickups(dt);
+    this.combat?.step(dt);
     this.updateRanks();
     if (this.elim && (this.state === 'racing' || this.state === 'finished') && !this.elimDone) this.stepElimination();
     if (this.state === 'racing' && this.player && this.player.finished && this.finishedAt === null) {
@@ -485,7 +489,7 @@ export class Race {
     // manual reset or stuck
     if (live && !k.finished) {
       if (Math.abs(k.speed) < 1.6 && k.spinT <= 0) k.stuckT += dt; else k.stuckT = 0;
-      if (inp.reset || k.stuckT > 3.2 || k.wrongT > 6 || k.surface === 'off' && k.stuckT > 1.8) this.respawn(k);
+      if (inp.reset || (!(this.combat && !this.combat.def.race) && (k.stuckT > 3.2 || k.wrongT > 6 || k.surface === 'off' && k.stuckT > 1.8)) || (this.combat && !this.combat.def.race && k.stuckT > 4)) this.respawn(k);
     }
 
     k.prev.drift = driftKey; k.prev.item = !!inp.item; k.prev.jump = !!inp.jump; k.prev.gUp = !!inp.gearUp; k.prev.gDn = !!inp.gearDn;
@@ -672,8 +676,9 @@ export class Race {
       b.cd = Math.max(0, b.cd - dt);
       if (b.cd > 0) continue;
       for (const k of this.karts) {
-        if (k.remote || k.item || k.rollT > 0 || k.finished) continue;
+        if (k.remote || k.item || k.rollT > 0 || k.finished || k.dead) continue;
         if (Math.hypot(k.x - b.x, k.z - b.z) < 3.3) {
+          if (this.combat && !this.combat.def.race) { if (k.hp < 100 || k.ammo.some((a, i) => a < 2) ) { b.cd = 14; this.combat.heal(k, 45); this.emit('box', { id: k.id, x: b.x, z: b.z, heal: true }); break; } continue; }
           b.cd = 18; k.rollT = 1.1;
           this.emit('box', { id: k.id, x: b.x, z: b.z });
           break;
