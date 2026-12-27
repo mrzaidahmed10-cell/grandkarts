@@ -685,3 +685,9 @@ input[type=range]{accent-color:var(--y)}
 .mrow .mt{width:54px;height:30px;object-fit:cover;border-radius:2px;opacity:.9}
 .mrow.sel::after{content:"SELECTED";position:absolute;right:6px;top:-8px;background:#ffd21f;color:#111;font:800 9px var(--disp);letter-spacing:.12em;padding:2px 6px}
 .temblem{flex:none;display:block}
+
+/* v15 polish */
+.tcard .tb .row{gap:8px;align-items:center}.tcard .tb b{line-height:1.05}
+.gtabs{flex-wrap:wrap;overflow:visible}.gtabs button{padding:7px 10px;font-size:12px}
+.gtabs button.on{background:#ffd21f;color:#111;border-color:#ffd21f}
+.vbtn.on,.vbtn.sel,.vbtn[aria-pressed=true],.pcard.on,.pcard.sel{border-color:#ffd21f!important;box-shadow:3px 3px 0 rgba(255,210,31,.35)!important}

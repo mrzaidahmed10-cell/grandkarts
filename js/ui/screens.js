@@ -1,7 +1,7 @@
 // All menu screens. Mixed into App.prototype; each screen renders into #ui and wires its own events.
 import { $, $$, esc, stars } from './helpers.js';
 import { ICON, ITEM_ICONS, logoMark } from './icons.js';
-import { trackThumb } from './thumbs.js';
+import { trackThumb, trackIcon } from './thumbs.js';
 import { store } from '../store.js';
 import { api } from '../api.js';
 import { buyVehicle, priceOf } from '../core/economy.js';
@@ -283,7 +283,7 @@ export const screens = {
       } else {
         $('#pick', el).innerHTML = `<div class="grid-tracks compact">${RACE_TRACKS.map((t) => {
           const b = p.bests[t.id] || {};
-          return `<button class="tcard ${opts.track === t.id ? 'sel' : ''}" data-track="${t.id}" style="--acc:${ACC[t.theme]}"><img src="${trackThumb(t.id, 320, 180)}" alt=""><div class="tb"><div class="row"><b>${esc(t.name)}</b><span class="grow"></span>${stars(t.difficulty)}</div>${b.lap ? `<div class="tiny" style="margin-top:2px;color:var(--gold)">BEST ${fmtTime(b.lap)}</div>` : ''}</div></button>`;
+          return `<button class="tcard ${opts.track === t.id ? 'sel' : ''}" data-track="${t.id}" style="--acc:${ACC[t.theme]}"><img src="${trackThumb(t.id, 320, 180)}" alt=""><div class="tb"><div class="row">${trackIcon(t.id, 26)}<b>${esc(t.name)}</b><span class="grow"></span>${stars(t.difficulty)}</div>${b.lap ? `<div class="tiny" style="margin-top:2px;color:var(--gold)">BEST ${fmtTime(b.lap)}</div>` : ''}</div></button>`;
         }).join('')}</div>`;
         $('#dtl', el).innerHTML = trackDetail(opts.track, p);
       }

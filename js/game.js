@@ -169,6 +169,7 @@ export class Game {
 
   // ------------------------------------------------------------ race
   async startRace(cfg) {
+    this.demoTok = (this.demoTok || 0) + 1;
     this.clearScene();
     this.mode = 'race'; this.cfg = cfg; this.resultsSent = false; this.finishTimer = 0; this.paused = false; this.rec = { f: [], t: [], n: 0 }; this.replay = null;
     const track = await this.buildScene(cfg.trackId, cfg.tod || 'default');
@@ -200,7 +201,9 @@ export class Game {
   async startDemo(trackId) {
     this.clearScene();
     this.mode = 'demo'; this.cfg = { trackId };
+    const tok = (this.demoTok = (this.demoTok || 0) + 1);
     const track = await this.buildScene(trackId);
+    if (tok !== this.demoTok || !this.world || this.race) return;   // a real race started (or another demo) while the scene was building
     const ids = VEHICLES.map((v) => v.id), paints = Object.keys(PAINT_BY_ID);
     const entries = [];
     for (let i = 0; i < 8; i++) entries.push({ id: 'd' + i, name: 'AI', vehicle: ids[i % ids.length], color: paints[(i * 3 + 1) % paints.length], stripe: ['none', 'dual', 'chevron', 'checker'][i % 4], skill: 0.55 + (i % 5) * 0.08, number: i + 1 });

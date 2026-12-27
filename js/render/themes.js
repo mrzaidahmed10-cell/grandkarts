@@ -510,11 +510,24 @@ export const THEMES = {
       const spire = new THREE.Mesh(new THREE.ConeGeometry(0.34, 3.2, 10), gold); spire.position.set(0, 32.4, 0); cap.add(spire);
       const hallMat = ash;
       ctx.group.add(cap);
-      for (const [hx, hz] of [[-55, -62], [-55, 62], [-145, -62], [-145, 62]]) {
-        const g = new THREE.Mesh(mkBox(28, 14, 20, 10, 12), hallMat); g.position.set(fx(hx), 0, hz); g.castShadow = g.receiveShadow = true; ctx.group.add(g);
-        const rf = new THREE.Mesh(new THREE.BoxGeometry(28.6, 0.6, 20.6), stone); rf.position.set(fx(hx), 14.3, hz); ctx.group.add(rf);
+      // four halls (Schaeffer, MacLean, Jessup, Macbride): same limestone family, but each gets its own height, slate roof and columned portico facing the Old Capitol
+      const slate = new THREE.MeshStandardMaterial({ color: '#4a5058', roughness: 0.85 });
+      const colM = new THREE.MeshStandardMaterial({ color: '#efe8d6', roughness: 0.7 });
+      const HALLS = [[-55, -62, 13, 30, 20, 0], [-55, 62, 15, 26, 22, 1], [-145, -62, 14, 32, 19, 2], [-145, 62, 17, 28, 21, 3]];
+      for (const [hx, hz, hh, hw, hd, hi] of HALLS) {
+        const g = new THREE.Mesh(mkBox(hw, hh, hd, Math.round(hw / 3), Math.round(hh / 3.5)), hallMat); g.position.set(fx(hx), 0, hz); g.castShadow = g.receiveShadow = true; ctx.group.add(g);
+        const rf = new THREE.Mesh(new THREE.BoxGeometry(hw + 0.6, 0.7, hd + 0.6), stone); rf.position.set(fx(hx), hh + 0.2, hz); ctx.group.add(rf);
+        // hip roof
+        const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 1, 1, 4, 1).rotateY(PI / 4), slate);
+        roof.scale.set(hw * 0.74, 3.2 + (hi % 2) * 1.2, hd * 0.74); roof.position.set(fx(hx), hh + 0.55 + (3.2 + (hi % 2) * 1.2) / 2, hz); roof.castShadow = true; ctx.group.add(roof);
+        // portico facing the Old Capitol (toward x = -100 in real coordinates)
+        const dirW = Math.sign(fx(-100) - fx(hx)) || 1;
+        for (let c = -2; c <= 2; c++) {
+          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, hh * 0.78, 10), colM); col.position.set(fx(hx) + dirW * (hw / 2 + 1.4), hh * 0.39, hz + c * (hd / 6)); col.castShadow = true; ctx.group.add(col);
+        }
+        const ped = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, hd * 0.72), stone); ped.position.set(fx(hx) + dirW * (hw / 2 + 1.4), hh * 0.78 + 0.5, hz); ctx.group.add(ped);
       }
-      const lawn = new THREE.Mesh(new THREE.PlaneGeometry(PENT.x1 - PENT.x0, PENT.z1 - PENT.z0).rotateX(-PI / 2), new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, (c, w, h) => { c.fillStyle = '#4f8a3e'; c.fillRect(0, 0, w, h); for (let k = 0; k < 2600; k++) { c.fillStyle = `rgba(${rnd(k) > 0.5 ? '120,170,80' : '40,90,40'},${0.1 + rnd(k + 9) * 0.2})`; c.fillRect(rnd(k + 3) * w, rnd(k + 5) * h, 2 + rnd(k + 7) * 3, 2); } c.strokeStyle = '#cfc6ae'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w, h / 2); c.moveTo(w / 2, 0); c.lineTo(w / 2, h); c.stroke(); }, { repeat: [1, 1] }), roughness: 1 }));
+      const lawn = new THREE.Mesh(new THREE.PlaneGeometry(PENT.x1 - PENT.x0, PENT.z1 - PENT.z0).rotateX(-PI / 2), new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, (c, w, h) => { c.fillStyle = '#5c8146'; c.fillRect(0, 0, w, h); for (let k = 0; k < 2600; k++) { c.fillStyle = `rgba(${rnd(k) > 0.5 ? '120,170,80' : '40,90,40'},${0.1 + rnd(k + 9) * 0.2})`; c.fillRect(rnd(k + 3) * w, rnd(k + 5) * h, 2 + rnd(k + 7) * 3, 2); } c.strokeStyle = '#cfc6ae'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w, h / 2); c.moveTo(w / 2, 0); c.lineTo(w / 2, h); c.stroke(); }, { repeat: [1, 1] }), roughness: 1 }));
       lawn.position.set(fx((PENT.x0 + PENT.x1) / 2), 0.03, (PENT.z0 + PENT.z1) / 2); lawn.receiveShadow = true; ctx.group.add(lawn);
       const extraTrees = []; const tpush = (p) => extraTrees.push(p);
       const blocked = (p) => inRect(p, PENT, 12) || inRect(p, PED, 14) || named.some((n) => Math.hypot(p.x - n.x, p.z - n.z) < n.r + 12);
