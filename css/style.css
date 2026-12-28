@@ -755,3 +755,38 @@ body.touchmode #combat-touch .tcb { display: block }
 .cb-tbl .th{background:#12151f;font-size:11px;letter-spacing:.2em;opacity:.7} .cb-tbl .me{background:rgba(255,210,31,.15);color:#ffd21f} .cb-tbl .r span:first-child{color:#ff5a5a} .cb-tbl .b span:first-child{color:#5a9bff}
 .cb-rew{text-align:center;margin-top:10px;font:800 16px var(--disp);color:#ffd21f}
 @media (max-width:760px){.combat-setup .cb-body{grid-template-columns:1fr}.cb-modes{flex-direction:row;overflow:auto}}
+
+/* v17 overlap fixes */
+body:has(#dock[data-mode=menu]:not([hidden])) .screen{padding-bottom:calc(74px + var(--safe-b))}
+.hud-top-mid .pill{white-space:nowrap}
+.ch-hp small{left:84px}
+.ch-wpn{left:22px;bottom:84px;transform:none;width:250px}
+.ch-feed{top:190px}
+@media (pointer:coarse){
+  body.touchmode .hud-top-mid{left:calc(50% - 46px)}
+  body.touchmode .ch-score{left:calc(50% - 46px);transform:translateX(-50%) scale(.78);transform-origin:center top;top:6px}
+  body.combat-hud .hud-gauge, body.combat-hud .hud-speed{display:none!important}
+  body.touchmode .ch-hp{left:10px;top:8px;bottom:auto;width:150px}
+  body.touchmode .ch-hp b{position:static;font-size:18px;margin-right:6px}
+  body.touchmode .ch-hp small{display:none}
+  body.touchmode .ch-hp{display:flex;align-items:center;gap:6px}
+  body.touchmode .ch-hp .hpbar{flex:1;height:14px}
+  body.touchmode .ch-wpn{left:10px;top:40px;bottom:auto;width:160px;padding:4px 8px 6px}
+  body.touchmode .ch-wpn .wslots span{width:30px;height:20px}
+  body.touchmode .ch-wpn .wammo b{font-size:24px}
+  body.touchmode .ch-wpn small{height:10px}
+  body.touchmode .ch-feed{top:104px;right:10px}
+  body.touchmode .ch-feed div{font-size:11px;padding:2px 8px}
+  body.touchmode .ch-lock{display:none!important}
+  body.touchmode #combat-touch .fire{right:20px;bottom:140px;width:92px;height:92px}
+  body.touchmode #combat-touch .zoom{right:120px;bottom:150px;width:60px;height:60px}
+  body.touchmode #combat-touch .wpn{right:120px;bottom:222px;width:60px;height:60px}
+}
+@media (pointer:coarse){ .dk-pill>span{display:none} .dk-pill{padding:0 10px} body:has(#dock[data-mode=menu]:not([hidden])) .screen{padding-bottom:calc(64px + var(--safe-b))} }
+.combat-setup .cb-body{flex:1;min-height:0;max-height:none}
+@media (max-height:500px){
+  .combat-setup{padding-top:10px;padding-bottom:calc(60px + var(--safe-b))}
+  .combat-setup .cb-body{grid-template-columns:210px 1fr;gap:10px;padding:0 10px}
+  .cb-mode{padding:6px 10px}.cb-mode svg{width:24px;height:24px}
+  .combat-setup .foot{padding:6px 10px}
+}

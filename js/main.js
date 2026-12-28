@@ -238,7 +238,7 @@ class App {
   async runCombat(opts) {
     const o = { ...opts }, M = COMBAT_MODES[o.mode];
     this.lastRun = () => this.runCombat(o);
-    const skills = this.fieldFor(o.difficulty).slice(0, o.bots);
+    const all = this.fieldFor(o.difficulty), skills = Array.from({ length: o.bots }, (_, i) => all[Math.round(i * (all.length - 1) / Math.max(1, o.bots - 1))]);
     const entries = this.buildField(skills, (Math.random() * 1e6) | 0);
     if (M.teams) entries.forEach((e, i) => (e.team = i % 2));
     const res = await this.playRace({ trackId: o.track, laps: M.race ? 3 : 999, items: true, rubber: 0.3, entries, raceMode: o.mode, weather: o.weather, tod: o.tod || 'default', hud: { combat: true } });

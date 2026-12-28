@@ -4,6 +4,7 @@ import { ICON } from './icons.js';
 import { store } from '../store.js';
 import { trackIcon } from './thumbs.js';
 import { RACE_TRACKS } from '../core/tracks.js';
+import { DIFFICULTIES } from '../core/skill.js';
 import { COMBAT_MODES, WEAPONS } from '../core/combat.js';
 
 const back = `<button class="back" data-act="back" aria-label="Back">${ICON.back}</button>`;
@@ -29,6 +30,7 @@ export const screens4 = {
           <div class="lbl">MAP ${M.race ? '<small>circuits only</small>' : ''}</div>
           <div class="maplist">${list.map((t) => `<button class="mrow ${o.track === t.id ? 'sel' : ''}" data-tr="${t.id}">${trackIcon(t.id, 40)}<span class="mn"><b>${esc(t.name)}</b><small>${t.arena ? 'arena' : esc(t.theme)}</small></span></button>`).join('')}</div>
           <div class="lbl">BOTS</div><div class="opts">${[3, 5, 7].map((n) => `<button class="opt ${o.bots === n ? 'on' : ''}" data-b="${n}">${n}</button>`).join('')}</div>
+          <div class="lbl">BOT DIFFICULTY</div><div class="opts">${DIFFICULTIES.map((d) => `<button class="opt ${o.difficulty === d.id ? 'on' : ''}" data-d="${d.id}">${d.id === 'auto' ? 'Auto' : d.name}</button>`).join('')}</div><div class="dim small">${DIFFICULTIES.find((d) => d.id === o.difficulty).blurb}</div>
           <div class="lbl">ARSENAL</div>
           <div class="cb-weps">${WEAPONS.map((w, i) => `<div style="--c:${w.color}"><kbd>${i + 1}</kbd><b>${w.name}</b><small>${w.desc}</small></div>`).join('')}</div>
         </div>
@@ -38,6 +40,7 @@ export const screens4 = {
       el.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { o.mode = b.dataset.m; this.audio.sfx('ui-move'); draw(); }));
       el.querySelectorAll('[data-tr]').forEach((b) => (b.onclick = () => { o.track = b.dataset.tr; this.audio.sfx('ui-move'); draw(); }));
       el.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => { o.bots = +b.dataset.b; this.audio.sfx('ui-move'); draw(); }));
+      el.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { o.difficulty = b.dataset.d; this.audio.sfx('ui-move'); draw(); }));
       el.querySelector('#go').onclick = () => { this.audio.sfx('ui-ok'); this.runCombat({ ...o }); };
       el.querySelector('#go').focus({ preventScroll: true });
     };

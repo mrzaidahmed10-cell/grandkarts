@@ -393,6 +393,7 @@ export function mountDock(app) {
     if (f.dataset.dk === 'joinform') join(f.querySelector('#dk-code')?.value);
     if (f.dataset.dk === 'addform') { const v = String(f.querySelector('#dk-friend')?.value || '').trim().toLowerCase(); UI.draftFriend = ''; if (v) friendAction('request', v); }
   });
+  document.addEventListener('pointerdown', (e) => { if (UI.open && !el.contains(e.target)) setOpen(false); }, true);   // tap outside closes the panel
   el.addEventListener('keydown', (e) => { // Escape closes the panel without also firing the game's back/pause action
     if (e.code === 'Escape' && UI.open && el.contains(document.activeElement)) { e.stopPropagation(); setOpen(false); pill.focus({ preventScroll: true }); }
   });
