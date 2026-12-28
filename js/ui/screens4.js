@@ -22,7 +22,7 @@ export const screens4 = {
     const draw = () => {
       const M = COMBAT_MODES[o.mode], list = M.race ? circuits : [...arena, ...circuits];
       if (!list.some((t) => t.id === o.track)) o.track = list[0].id;
-      el.innerHTML = `<div class="top">${back}<div><h2>Combat</h2><div class="dim small">Roof-mounted weapons. Aim with the crosshair — mouse, right stick or touch drag.</div></div></div>
+      el.innerHTML = `<div class="top">${back}<div><h2>Game Modes</h2><div class="dim small">Roof-mounted weapons. Aim with the crosshair — mouse, right stick or touch drag.</div></div></div>
       <div class="cb-body">
         <div class="cb-modes">${Object.values(COMBAT_MODES).map((m) => `<button class="cb-mode ${o.mode === m.id ? 'on' : ''}" data-m="${m.id}">${ic(m.id)}<span><b>${m.name}</b><small>${m.tag}</small></span></button>`).join('')}</div>
         <div class="cb-main">

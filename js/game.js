@@ -748,7 +748,7 @@ export class Game {
     const d = look ? 6.5 : dist;
     const tx = kp.x - Math.sin(yawView + extra) * d, tz = kp.z - Math.cos(yawView + extra) * d;
     const ty = height + kp.y * 0.5 + this.orbit.pitch * 9 + (M.name === 'Overhead' ? 0 : 0);
-    const rate = c.skip ? 99 : 22;
+    const rate = c.skip || this.orbit.drag ? 99 : 22;
     c.pos.x += (tx - c.pos.x) * damp(rate, D); c.pos.z += (tz - c.pos.z) * damp(rate, D); c.pos.y += (ty - c.pos.y) * damp(6, D);
     // never let the lag arm get closer than 70% of the target distance (stops the car swallowing the camera)
     { const dx = c.pos.x - kp.x, dz = c.pos.z - kp.z, hd = Math.hypot(dx, dz), mn = d * 0.7; if (hd < mn && hd > 1e-3) { c.pos.x = kp.x + dx / hd * mn; c.pos.z = kp.z + dz / hd * mn; } }
@@ -758,7 +758,7 @@ export class Game {
     const sh = c.shake * (0.35 + (boosting ? 0.1 : 0)) * (this.settings.shake ?? 1) + rough * (this.settings.shake ?? 1);
     cam.position.set(c.pos.x + (Math.random() - 0.5) * sh, c.pos.y + (Math.random() - 0.5) * sh * 0.6, c.pos.z + (Math.random() - 0.5) * sh);
     cam.position.y = Math.max(cam.position.y, 1.2);
-    const la = lookAhead * 0.3, lx = kp.x + Math.sin(yawView) * (look ? -la : la), lz = kp.z + Math.cos(yawView) * (look ? -la : la);
+    const la = lookAhead * 0.3 * (1 - Math.min(1, Math.abs(this.orbit.yaw) / 0.5)), lx = kp.x + Math.sin(yawView) * (look ? -la : la), lz = kp.z + Math.cos(yawView) * (look ? -la : la);
     c.look.set(lx, M.lookY + kp.y * 0.5 - c.accel * 0.006, lz);
     cam.up.set(0, 1, 0); cam.lookAt(c.look);
     c.roll = lerp(c.roll ?? 0, -c.lat * 0.02 * (this.settings.shake ?? 1), damp(5, D));

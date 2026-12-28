@@ -12,7 +12,7 @@ const DRIFT_TIERS = [
   { at: 2.2, time: 1.05, power: 0.38 },
   { at: 3.6, time: 1.6, power: 0.46 },
 ];
-const BOOST_SCALE = 0.68;
+const BOOST_SCALE = 0.5;
 const GEAR_TOP = [0.26, 0.45, 0.64, 0.83, 1.0];
 const TAU = Math.PI * 2;
 export const JUMP = { vy: 11.5, g: 24, cd: 2.0, flipRate: 10.5 };
@@ -338,7 +338,7 @@ export class Race {
     if (k.air) { thr = 0; brk = 0; }
     const gm = this.gearbox(k, vf, thr, dt, vmaxEff, inp);
     if (thr > 0 && vf < vmaxEff) a += P.accel * thr * gm * (1 - Math.pow(Math.max(vf, 0) / vmaxEff, 2));
-    if (k.boostT > 0) a += 36 * (vf < vmaxEff ? 1 : 0);
+    if (k.boostT > 0) a += 28 * (vf < vmaxEff ? 1 : 0);
     // progressive braking: the pedal ramps in (about 0.15 s to full), and the bite grows with speed (aero drag + load transfer)
     k.brakeP += (brk - k.brakeP) * damp(brk > k.brakeP ? 7 : 18, dt); if (k.brakeP < 0.01) k.brakeP = 0;
     if (brk > 0 || k.brakeP > 0) {
@@ -383,8 +383,8 @@ export class Race {
     // grip budget (m/s^2) from surface, zone, braking load and boost
     let mu = SURF_MU[k.surface] * this.gripMul;
     if (zone) mu = Math.min(mu, ZONE_MU[k.zone]);
-    if (k.surface === 'road' && !zone && k.boostT > 0) mu *= 1 + 0.9 * k.boostPow;
-    const Dmax = P.aLat * 1.12 * mu * (1 + 0.3 * Math.min(spr, 1) * Math.min(spr, 1));   // grip budget incl. aero downforce
+    if (k.surface === 'road' && !zone && k.boostT > 0) mu *= 1 + 0.5 * k.boostPow;
+    const Dmax = P.aLat * 1.32 * mu * (1 + 0.3 * Math.min(spr, 1) * Math.min(spr, 1));   // grip budget incl. aero downforce
     // friction circle: the tyres have one grip budget shared by accelerating/braking and cornering.
     // Hard braking or full throttle mid-corner eats into lateral grip (trail-braking understeer, power understeer).
     const lonDem = k.air ? 0 : Math.abs(a) * (k.boostT > 0 ? 0.5 : 1);

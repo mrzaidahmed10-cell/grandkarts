@@ -52,7 +52,7 @@ export const screens2 = {
           ${item('party', ICON2.party, 'Party Race', 'Race friends online with a code')}
           ${item('garage', ICON2.shop, 'Garage', 'Cars · paint · liveries')}
           <div class="m4-modes"><span class="m4-h">More modes</span>
-            ${mode('combat', ICON.flag, 'Combat')}${mode('elim', ICON.flag, 'Elimination')}${mode('team', ICON2.team, 'Team Battle')}${mode('gp', ICON.trophy, 'Grand Prix')}${mode('time', ICON.clock, 'Time Trial')}
+            ${mode('combat', ICON.flag, 'Game Modes')}${mode('elim', ICON.flag, 'Elimination')}${mode('team', ICON2.team, 'Team Battle')}${mode('gp', ICON.trophy, 'Grand Prix')}${mode('time', ICON.clock, 'Time Trial')}
           </div>
         </nav>
         <aside class="m4-side">
