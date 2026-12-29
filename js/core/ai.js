@@ -94,7 +94,7 @@ export function aiInput(k, race, dt) {
       const kn = T.K[(k.idx + Math.round(8 / T.step)) % N];
       if (Math.sign(kn) === ai.driftK && Math.abs(kn) > 0.0062 && speed > 0.45 * P.vmax) drift = true;
       else ai.driftHold = false;
-    } else if (speed > 0.62 * P.vmax && k.driftState === 0) {
+    } else if (speed > 0.36 * P.vmax && speed < 0.5 * P.vmax && k.driftState === 0) {   // drift at moderate speed only: a locked rear at full pace is a spin
       const kAhead = T.K[(k.idx + Math.round(22 / T.step)) % N];
       if (Math.abs(kAhead) > 0.0115 && rnd() < 0.06 * (0.4 + sk)) { ai.driftHold = true; ai.driftK = Math.sign(kAhead); drift = true; }
     }

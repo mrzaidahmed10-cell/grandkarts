@@ -345,7 +345,8 @@ export class Audio {
     const atLim = e.rpm > 0.985 && thr > 0.55, cut = atLim && (Math.floor(t * 9) & 1) === 1;
     const rpm = clamp(e.rpm - (cut ? 0.04 : 0), 0.1, 1.1), rn = clamp((rpm - 0.18) / 0.82, 0, 1.08);
     // turbo spool model + blow-off on lift
-    const tgt = load * clamp(rn * 1.3, 0, 1) + 0.4 * boost; e.spool += (tgt - e.spool) * k(tgt > e.spool ? 0.28 : 0.12);
+    // physics-driven turbo state (race.js k.turbo) when the caller provides it; otherwise the throttle-based spool model
+    const tgt = x.turbo != null ? clamp(fin(x.turbo), 0, 1) : load * clamp(rn * 1.3, 0, 1) + 0.4 * boost; e.spool += (tgt - e.spool) * k(tgt > e.spool ? 0.28 : 0.12);
     e.popCd = Math.max(0, e.popCd - dt);
     if (e.prevLoad > 0.6 && load < 0.35 && e.spool > 0.4 && sp.turbo > 0 && t > (e.boCd || 0)) { e.boCd = t + 0.7; this._blowoff(e.spool * sp.turbo * 0.4); }
     if (e.prevLoad > 0.7 && load < 0.35 && rpm > 0.55 && e.popCd <= 0 && sp.pops > 0 && Math.random() < sp.pops * 0.3) this._burble(rpm, sp.pops * 0.5);   // decel crackle
@@ -373,7 +374,7 @@ export class Audio {
     T(e.wd.fl.frequency, 380 + sr * 1900, 0.08); T(e.wd.gn.gain, (0.004 + 0.09 * Math.pow(sr, 2.1) + 0.03 * boost) * hood, 0.08);
     // ---- tyres / surfaces
     const surf = x.surface || (offroad ? 'off' : 'road'), zone = x.zone || null, slipMs = Math.abs(fin(x.slip, 0));
-    let skid = clamp((slipMs - 1.8) / 7, 0, 1); if (drifting) skid = Math.max(skid, 0.5 + 0.2 * clamp(slipMs / 6, 0, 1)); if (x.brake > 0.85 && sr > 0.4) skid = Math.max(skid, 0.25 * x.brake);
+    let skid = clamp((slipMs - 1.8) / 7, 0, 1); if (x.wheelLock != null) skid = Math.max(skid, 0.8 * clamp(fin(x.wheelLock), 0, 1));   // locked wheels squeal too if (drifting) skid = Math.max(skid, 0.5 + 0.2 * clamp(slipMs / 6, 0, 1)); if (x.brake > 0.85 && sr > 0.4) skid = Math.max(skid, 0.25 * x.brake);
     skid *= clamp(sr / 0.14, 0, 1);
     e.skid += (skid - e.skid) * k(skid > e.skid ? 0.05 : 0.12); const sk = e.skid;
     const onRoad = surf !== 'off' && zone !== 'sand', squeal = onRoad ? sk * (zone === 'ice' ? 0.4 : zone === 'wet' ? 0.65 : 1) : 0;

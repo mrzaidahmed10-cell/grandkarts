@@ -8,7 +8,7 @@ import { createVehicle, animateVehicle } from './render/vehicles.js';
 import { Effects } from './render/fx.js';
 import { Post } from './render/post.js';
 import { Weather } from './render/weather.js';
-import { glowTex, canvasTex } from './render/gfx.js';
+import { glowTex, canvasTex, blobTex } from './render/gfx.js';
 import { Race, COUNTDOWN, ITEM_INFO, JUMP } from './core/race.js';
 import { getTrack } from './core/tracks.js';
 import { PAINT_BY_ID, VEHICLES } from './core/vehicles.js';
@@ -132,6 +132,7 @@ export class Game {
     this.scene.add(this.world.group, this.world.sky.mesh);
     this.scene.fog = this.world.fog; this.scene.background = new THREE.Color(this.world.bg);
     this.scene.environment = this.world.env;
+    this.scene.environmentIntensity = this.settings.reflections === false ? 0.5 : 1;   // Settings > Reflections (default on)
     this.renderer.toneMappingExposure = this.world.exposure;
     this.post.look(POST_LOOK[track.theme] || POST_LOOK.stadium);
     this.fx = new Effects(this.scene);
@@ -387,11 +388,13 @@ export class Game {
       if (!vis) vis = this.makeKartVisual(k);
       this.updateKartVisual(k, vis, dt, t, alpha);
     }
+    this.updateKartDetails(race);
     this.updateHazards(race, t);
     this.updateMarkers(t);
     this.updateCamera(dt, t, alpha);
     this.world.update(dt, t, cam, this.focusPos());
     if (this.weather) { const fk0 = this.focusKart(); this.weather.update(dt, t, this.focusPos(), Math.abs(fk0.speed), fk0.h, { fog: this.scene.fog, sun: this.world.sun, hemi: this.world.hemi }); }
+    this.world.setWet?.(this.weather ? this.weather.wetness : 0);   // puddles on the tarmac follow the rain
     this.fx.update(dt);
     if (this.shotFx) { this.shotFx.update(dt, race.combat ? race.combat.shots : [], t); this.updateHill(race, t); }
     // gate countdown lights
@@ -419,9 +422,10 @@ export class Game {
       this.audio.setMusicIntensity(race.state === 'countdown' ? 0.3 : clamp(0.45 + sr * 0.35 + (p.boostT > 0 ? 0.15 : 0) + (race.laps > 1 && p.lapsDone === race.laps - 1 ? 0.2 : 0), 0, 1));
     }
     const fk = this.focusKart(), sr2 = clamp(Math.abs(fk.speed) / fk.P.vmax, 0, 1.4);
-    this.post.params.speed = clamp((sr2 - 0.5) / 0.7, 0, 1) * 0.75 + (fk.boostT > 0 ? 0.35 : 0);
+    this.post.params.speed = (clamp((sr2 - 0.5) / 0.7, 0, 1) * 0.75 + (fk.boostT > 0 ? 0.35 : 0)) * (this.settings.motionBlur === false ? 0 : 1);   // Settings > Motion blur (default on)
     this.post.params.boost = fk.boostT > 0 ? clamp(fk.boostT * 1.5, 0, 1) : 0;
     this.post.params.hit = clamp(this.cam.shake - 0.9, 0, 1);
+    this.updateSunGlare(cam);
     this.post.render(this.scene, cam, dt);
   }
 
@@ -444,8 +448,9 @@ export class Game {
     const D = Math.min(dt || 0.016, 0.03), spd = k.speed;
     const lonA = clamp(k.aLon || 0, -45, 45);
     vis.lonA = lerp(vis.lonA ?? 0, lonA, damp(14, D));
-    const rollT = clamp(k.yaw * spd * 0.0046, -0.13, 0.13) + (drifting ? k.driftDir * 0.015 : 0);
-    const pitchT = clamp(-vis.lonA * 0.0019, -0.075, 0.075) + (k.boostT > 0 ? -0.03 : 0);
+    // body attitude now comes from the chassis (race.js): smoothed roll from lateral load, pitch from fore-aft load, squat under power
+    const rollT = (k.roll || 0) + (drifting ? k.driftDir * 0.015 : 0);
+    const pitchT = (k.pitch || 0) - (k.squat || 0) + (k.boostT > 0 ? -0.03 : 0);
     const W = 17, Z = 0.34;
     vis.rollV = (vis.rollV ?? 0) + ((rollT - vis.tilt) * W * W - 2 * Z * W * (vis.rollV ?? 0)) * D; vis.tilt += vis.rollV * D;
     vis.pitchV = (vis.pitchV ?? 0) + ((pitchT - vis.pitch) * W * W - 2 * Z * W * (vis.pitchV ?? 0)) * D; vis.pitch += vis.pitchV * D;
@@ -464,7 +469,8 @@ export class Game {
     if (vis.turret) updateTurret(vis.turret, k, h, dt || 0.016, !k.out && !k.dead && !(k.isPlayer && this.aim && this.aim.fov < 40));
     if (k.out) { root.visible = false; return; }
     root.visible = hoodHide ? false : k.invulnT > 0 && k.shieldT <= 0 && k.spinT <= 0 ? Math.floor(t * 14) % 2 === 0 : true;
-    animateVehicle(v, { speed: k.speed, steer: k.steer, dt: dt || 0.016, boost: k.boostT > 0 ? clamp(k.boostT * 1.4, 0, 1) : 0, lookBack: k.isPlayer && this.input.state.look });
+    // wheels: spin faster than the road under power-slip, stop turning when locked
+    animateVehicle(v, { speed: k.speed * (1 + 1.2 * (k.wheelSpin || 0)) * (1 - 0.9 * (k.wheelLock || 0)), steer: k.steer, dt: dt || 0.016, boost: k.boostT > 0 ? clamp(k.boostT * 1.4, 0, 1) : 0, lookBack: k.isPlayer && this.input.state.look });
     if (v.glow) { const gl = v.glow; gl.mesh.position.y = 0.05; const pulse = 0.78 + 0.22 * Math.sin(t * 3 + k.slot); gl.mat.opacity = pulse * (k.air ? 0.45 : 1); if (gl.rainbow) gl.mat.color.setHSL((t * 0.25 + k.slot * 0.13) % 1, 1, 0.55); }
     v.shield.visible = k.shieldT > 0;
     if (v.shield.visible) { v.shield.scale.setScalar(1 + Math.sin(t * 8) * 0.03); v.shield.material.opacity = k.shieldT < 2 && Math.floor(t * 8) % 2 ? 0.08 : 0.24; }
@@ -499,6 +505,52 @@ export class Game {
       for (const s of [-1, 1]) if (Math.random() < dt * 70) fx.boostFlame(ex + rx * s * 0.28, 0.72, ez + rz * s * 0.28, fxs, fzs, k.speed);
     }
     if (k.spinT > 0 && Math.random() < dt * 30) fx.tireSmoke(x, z, 0, 0, '#cfd3dc', 1.2);
+  }
+
+  // Render-only detail per kart: ground-contact blob (one instanced draw for all cars) and brake glow
+  // (brake discs + tail lamps brighten with the physics' brake pressure, via per-vehicle materials).
+  updateKartDetails(race) {
+    if (!this.scene || !race) return;
+    if (!this.blobs || this.blobs.scene !== this.scene) {
+      if (this.blobs) this.blobs.mesh.removeFromParent();
+      const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: Game._blobTex || (Game._blobTex = blobTex()), transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 24);
+      mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = 1;
+      this.scene.add(mesh); this.blobs = { scene: this.scene, mesh };
+      this._blobM = new THREE.Matrix4(); this._blobP = new THREE.Vector3(); this._blobQ = new THREE.Quaternion(); this._blobS = new THREE.Vector3(); this._blobE = new THREE.Euler();
+    }
+    const m = this.blobs.mesh, M4 = this._blobM, P = this._blobP, Q = this._blobQ, S = this._blobS, E = this._blobE;
+    let n = 0;
+    for (const k of race.karts) {
+      const vis = this.visuals.get(k.id); if (!vis) continue;
+      const root = vis.v.root;
+      if (root.visible && n < 24) {
+        const lift = clamp(k.y || 0, 0, 1);                       // airborne karts cast a smaller, fainter blob
+        P.set(root.position.x, 0.05, root.position.z); E.set(0, root.rotation.y, 0); Q.setFromEuler(E);
+        const sc = 1 - lift * 0.6; S.set(2.2 * sc, 1, 3.6 * sc);
+        M4.compose(P, Q, S); m.setMatrixAt(n++, M4);
+      }
+      if (vis.brakeMats) {
+        const e = clamp(((k.brakeP || 0) - 0.15) / 0.6, 0, 1) * clamp(Math.abs(k.speed) / 10, 0, 1);
+        for (const mt of vis.brakeMats) {
+          if (mt.userData.brake) mt.emissiveIntensity = e * 1.1;
+          else if (mt.userData.brakeLamp) mt.color.setRGB(1, 0.16, 0.16).multiplyScalar(1.6 + e * 2.6);
+        }
+      }
+    }
+    m.count = n; m.instanceMatrix.needsUpdate = true;
+  }
+
+  // Sun halo: project the sun direction through the camera; fades when the sun is behind the camera or the sky is overcast.
+  updateSunGlare(cam) {
+    const p = this.post?.params; const sun = this.world?.sun; if (!p || !sun || !sun.userData.dir) return;
+    const ws = this._sunW || (this._sunW = new THREE.Vector3());
+    cam.updateMatrixWorld();
+    ws.copy(cam.position).addScaledVector(sun.userData.dir, 2000).project(cam);
+    const fwd = this._sunF || (this._sunF = new THREE.Vector3()); cam.getWorldDirection(fwd);
+    const facing = clamp((fwd.dot(sun.userData.dir) - 0.25) / 0.35, 0, 1);
+    const lit = clamp(sun.intensity / 2.5, 0, 1) * (1 - 0.7 * (this.weather ? this.weather.wetness : 0));
+    p.sunU = ws.x * 0.5 + 0.5; p.sunV = ws.y * 0.5 + 0.5;
+    p.sunVis = facing * lit * (ws.z < 1 ? 1 : 0) * (this.settings.glare === false ? 0 : 1);   // Settings > Sun glare (default on)
   }
 
   updateHazards(race, t) {

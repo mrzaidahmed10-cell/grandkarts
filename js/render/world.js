@@ -384,6 +384,30 @@ export function buildWorld(track, { quality = 'high', renderer = null, tod = 'de
   // ---- road, shoulder, kerbs
   const roadTex = asphaltTexture(T);
   const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: T.road.rough, metalness: T.road.metal ?? 0, envMapIntensity: T.road.env ?? 0.5 });
+  // Puddles: world-space noise masks glossy, darker water patches on the tarmac. uWet is driven by the weather
+  // (0 = dry, so dry races are untouched). Puddles flatten the bump map, so they reflect the sky and headlights cleanly.
+  const uWet = { value: 0 };
+  roadMat.userData.uWet = uWet;
+  roadMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWet = uWet;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRoadW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvRoadW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vRoadW; uniform float uWet; float gPuddle = 0.0;
+float pdHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float pdNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(pdHash(i), pdHash(i + vec2(1.0, 0.0)), f.x), mix(pdHash(i + vec2(0.0, 1.0)), pdHash(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+{ float n = pdNoise(vRoadW.xz * 0.045) * 0.7 + pdNoise(vRoadW.xz * 0.19 + 3.1) * 0.3;
+  gPuddle = smoothstep(0.56, 0.62, n) * uWet;
+  diffuseColor.rgb *= 1.0 - 0.4 * gPuddle;
+  roughnessFactor = mix(roughnessFactor, 0.035, gPuddle); }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = normalize(mix(normal, nonPerturbedNormal, gPuddle));`);
+  };
+  roadMat.customProgramCacheKey = () => 'road-puddle-v1';
   { // fine asphalt grain: micro-bump so sun and reflections break up like real tarmac
     const gr = canvasTex(256, 256, (c, w, h) => { const im = c.createImageData(w, h); for (let k = 0; k < w * h; k++) { const v = 90 + ((Math.sin(k * 12.9898) * 43758.5453) % 1 + 1) % 1 * 140; im.data[k * 4] = im.data[k * 4 + 1] = im.data[k * 4 + 2] = v; im.data[k * 4 + 3] = 255; } c.putImageData(im, 0, 0); }, { srgb: false, aniso: 8 });
     gr.repeat.set(10, 120); roadMat.bumpMap = gr; roadMat.bumpScale = 0.6;
@@ -601,6 +625,7 @@ export function buildWorld(track, { quality = 'high', renderer = null, tod = 'de
   return {
     group, sky, sun, hemi, fog, update, setBoxes, gate, heightAt, env: envTex, theme: track.theme,
     exposure: L.exposure, bg: L.fog, weather: T.weather,
+    setWet(w) { uWet.value = Math.max(0, Math.min(1, w)); },
     dispose() { dispose(group); },
   };
 }

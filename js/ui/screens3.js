@@ -58,7 +58,7 @@ export const screens3 = {
     w.innerHTML = `<div class="ph-hint">Drag to orbit · wheel to zoom · Shift + drag to raise · <kbd>Esc</kbd> to exit</div>
       <div class="ph-bar"><label>FOV<input type="range" id="ph-fov" min="22" max="95" value="${ph.fov}"></label><label>Tilt<input type="range" id="ph-roll" min="-30" max="30" value="0"></label>
       <div class="opts" id="ph-f">${['none', 'vivid', 'noir', 'vintage', 'dream'].map((f) => `<button class="opt ${f === 'none' ? 'on' : ''}" data-f="${f}">${f === 'none' ? 'Natural' : f[0].toUpperCase() + f.slice(1)}</button>`).join('')}</div>
-      <button class="btn primary" id="ph-shot">Capture</button><button class="btn" id="ph-exit">Done</button></div><div class="ph-flash"></div>`;
+      <button class="btn primary" id="ph-shot">Capture</button><button class="btn" id="ph-exit" data-nav-back>Done</button></div><div class="ph-flash"></div>`;
     document.body.appendChild(w);
     let drag = false, shift = false;
     w.addEventListener('pointerdown', (e) => { if (e.target.closest('.ph-bar')) return; drag = true; shift = e.shiftKey || e.button === 2; w.setPointerCapture(e.pointerId); });
@@ -88,7 +88,7 @@ export const screens3 = {
     w.innerHTML = `<div class="rp-tag">REPLAY</div><div class="rp-bar"><button id="rp-play" class="rp-b" title="Play / pause">❚❚</button><input id="rp-seek" type="range" min="0" max="1000" value="0"><span id="rp-time">0:00</span>
       <div class="seg" id="rp-spd"><button class="opt" data-s="0.25">¼×</button><button class="opt on" data-s="1">1×</button><button class="opt" data-s="2">2×</button></div>
       <div class="seg" id="rp-cam">${['Auto', 'Chase', 'Trackside', 'Orbit', 'Heli'].map((c, i) => `<button class="opt ${i === 0 ? 'on' : ''}" data-c="${i}">${c}</button>`).join('')}</div>
-      <button class="btn primary" id="rp-exit">Done</button></div>`;
+      <button class="btn primary" id="rp-exit" data-nav-back>Done</button></div>`;
     document.body.appendChild(w); this.setBack(() => this.exitReplay());
     const seek = $('#rp-seek', w), tm = $('#rp-time', w), play = $('#rp-play', w);
     $('#rp-play', w).onclick = () => { r.paused = !r.paused; play.textContent = r.paused ? '▶' : '❚❚'; };

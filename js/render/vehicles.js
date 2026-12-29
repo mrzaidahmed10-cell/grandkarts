@@ -142,8 +142,8 @@ function sharedMats() {
   shared.disc = new THREE.MeshStandardMaterial({ color: 0x8b919a, roughness: 0.4, metalness: 0.9 });
   shared.glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1522, roughness: 0.03, metalness: 0.55, transparent: true, opacity: 0.8, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.5 });
   shared.lens = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.18, clearcoat: 0.3, envMapIntensity: 0.6, depthWrite: false });
-  shared.lightW = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
-  shared.lightR = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  shared.lightW = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff3c4).multiplyScalar(1.5) });
+  shared.lightR = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2a2a).multiplyScalar(1.6) });
   shared.lightA = new THREE.MeshBasicMaterial({ color: 0xffb020 });
   shared.lightB = new THREE.MeshBasicMaterial({ color: 0x3f8cff });
   shared.interior = new THREE.MeshStandardMaterial({ color: 0x1d1f26, roughness: 0.85, side: THREE.DoubleSide });
@@ -156,6 +156,25 @@ function sharedMats() {
   return shared;
 }
 
+// Metallic flake: hashed micro-normals in object space. Glints catch the sun and the env map as the car turns.
+// Costs a few ALU ops per pixel and no extra draw calls or textures.
+function addFlake(mat, strength) {
+  const uFlake = { value: strength };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uFlake = uFlake;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObjP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjP = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vObjP; uniform float uFlake;
+float flHash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ vec3 fc = floor(vObjP * 85.0); if (flHash(fc) > 0.9) { vec3 fd = vec3(flHash(fc + 1.7), flHash(fc + 4.3), flHash(fc + 9.1)) - 0.5; normal = normalize(normal + fd * uFlake); } }`);
+  };
+  mat.customProgramCacheKey = () => 'paint-flake-v1';
+}
+
 const paintCache = new Map();
 function paintMats(color, accent, finish = 'gloss', helmet = null) {
   const key = color + '|' + accent + '|' + finish + '|' + helmet;
@@ -164,6 +183,7 @@ function paintMats(color, accent, finish = 'gloss', helmet = null) {
   const paint = new THREE.MeshPhysicalMaterial({ color, metalness: F.m, roughness: F.r, clearcoat: F.cc, clearcoatRoughness: F.ccr });
   if (F.sheen) { paint.iridescence = 0.9; paint.iridescenceIOR = 1.6; paint.iridescenceThicknessMinimum = 200; paint.iridescenceThicknessMaximum = 520; }
   if (F.id === 'chrome') { paint.envMapIntensity = 1.6; }
+  else addFlake(paint, F.m > 0.3 ? 0.35 : 0.12);
   const o = {
     paint,
     accent: new THREE.MeshPhysicalMaterial({ color: accent, metalness: 0.2, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.1 }),
@@ -302,7 +322,8 @@ function wheelBlueprint(R, w, kind = 'sport') {
 function makeWheel(bp, M_, rimMat, S) {
   const spin = new THREE.Group();
   const tire = new THREE.Mesh(bp.tire, M_.rubber); tire.castShadow = true;
-  spin.add(tire, new THREE.Mesh(bp.rim, rimMat), new THREE.Mesh(bp.hub, M_.accent), new THREE.Mesh(bp.disc, S.disc), new THREE.Mesh(bp.dark, S.carbon));
+  const discMat = S.disc.clone(); discMat.emissive.setHex(0xff4a14); discMat.emissiveIntensity = 0; discMat.userData.brake = 'disc';
+  spin.add(tire, new THREE.Mesh(bp.rim, rimMat), new THREE.Mesh(bp.hub, M_.accent), new THREE.Mesh(bp.disc, discMat), new THREE.Mesh(bp.dark, S.carbon));
   return spin;
 }
 
@@ -1952,6 +1973,7 @@ export function createVehicle(vehicleId, { color = '#e0243a', accent = '#ffd23f'
   const helmetHex = (HELMETS.find((h) => h.id === look.helmet) || {}).color || null;
   const M_ = paintMats(color, accent, look.finish || 'gloss', helmetHex);
   const mm = MAT_FOR_KEY(S, M_);
+  const tailMat = S.lightR.clone(); tailMat.userData.brakeLamp = true; mm.lightR = tailMat;
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -2078,8 +2100,10 @@ export function createVehicle(vehicleId, { color = '#e0243a', accent = '#ffd23f'
   shield.position.y = 0.9; shield.visible = false;
   root.add(shield);
 
+  const brakeMats = [tailMat];
+  root.traverse((o) => { if (o.material && o.material.userData && o.material.userData.brake) brakeMats.push(o.material); });
   return {
-    root, body, wheels, head, steerWheel: col, flames, shield, size: bp.size, id: vehicleId, kind: bp.kind,
+    root, body, wheels, head, steerWheel: col, flames, shield, size: bp.size, id: vehicleId, kind: bp.kind, brakeMats,
     roofY: VEHICLE_BY_ID[vehicleId]?.look?.roofY ?? null,
     headBase: new V3(...bp.head.pos), flameMat, flameCore, helmet, glow,
   };

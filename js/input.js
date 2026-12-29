@@ -1,4 +1,6 @@
 // Unified input: keyboard, gamepad, on-screen touch controls. Produces { steer, throttle, brake, drift, item, reset, look }.
+// Device tracking: input.device is the single source of truth ('touch' | 'gamepad' | 'keyboard'). It follows the last real
+// input (setDevice). Touch controls are shown only for touch input and never while a controller is in use.
 import { clamp, damp } from './core/util.js';
 import { store } from './store.js';
 
@@ -25,6 +27,25 @@ export const KEY_ONLY_ACTIONS = new Set(['pause', 'reset', 'camera']);
 const COMBAT_ACTIONS = ['fire', 'zoom', 'weaponNext', 'weaponPrev', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => 'weapon' + n)];
 const DEFAULT_PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const NO_PREVENT = new Set(['Tab', 'Enter', 'NumpadEnter', 'Escape', 'Backspace']);
+
+// Controller defaults (W3C "standard" mapping): action -> button indices. Player overrides live in settings.padBinds.
+// Steering is not rebindable: left stick, plus D-pad left/right. Menus always use A (select), B (back), D-pad / left stick (move), LB / RB (tabs).
+export const DEFAULT_PAD_BINDS = {
+  accel: [7, 0], brake: [6, 1], drift: [5, 2], item: [3], jump: [4], look: [10], shiftUp: [12], shiftDown: [13],
+  reset: [8], pause: [9], camera: [11], fire: [7], zoom: [6], weaponNext: [3, 15], weaponPrev: [14],
+};
+export const PAD_ACTIONS = ['accel', 'brake', 'drift', 'item', 'jump', 'look', 'shiftUp', 'shiftDown', 'reset', 'pause', 'camera', 'fire', 'zoom', 'weaponNext', 'weaponPrev'];
+const PAD_LABELS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'D-pad ↑', 'D-pad ↓', 'D-pad ←', 'D-pad →', 'Guide'];
+/** Button glyph name for a standard-mapping button index. */
+export function padLabel(i) { return PAD_LABELS[i] ?? 'Button ' + i; }
+/** Merge stored controller overrides over the defaults. */
+export function effectivePadBinds(overrides) {
+  const o = overrides && typeof overrides === 'object' ? overrides : {}, out = {};
+  for (const a of Object.keys(DEFAULT_PAD_BINDS)) out[a] = Array.isArray(o[a]) ? o[a].filter((c) => Number.isInteger(c) && c >= 0 && c <= 31) : DEFAULT_PAD_BINDS[a].slice();
+  return out;
+}
+/** Mirrors Input.device for code outside the class (labels). */
+export let activeDevice = 'keyboard';
 
 /** Merge stored overrides over the defaults. */
 export function effectiveBinds(overrides) {
@@ -53,8 +74,13 @@ export function codeName(code) {
   return code;
 }
 const namesOf = (codes) => [...new Set(codes.map(codeName))].join(' / ') || 'unbound';
-/** The player's current key(s) for an action, e.g. "W / ↑". */
+/** The player's controller button name(s) for an action, e.g. "RT", or "A / Y". */
+export function padName(action) {
+  return [...new Set(effectivePadBinds(store.profile?.settings?.padBinds)[action].map(padLabel))].join(' / ') || 'unbound';
+}
+/** The player's current key(s) for an action, e.g. "W / ↑". While a controller is in use, its button glyphs instead. */
 export function keyName(action) {
+  if (activeDevice === 'gamepad') return padName(action);
   return namesOf(effectiveBinds(store.profile?.settings?.binds)[action] || []);
 }
 
@@ -62,12 +88,15 @@ export class Input {
   constructor() {
     this.keys = new Set();
     this.mouseSet = new Set();   // mouse buttons currently held, as 'Mouse0' etc. (tracked outside combat too)
-    this.binds = effectiveBinds(null); this.boundCodes = new Set(); this._bp = undefined;
+    this.binds = effectiveBinds(null); this.padBinds = effectivePadBinds(null); this.boundCodes = new Set(); this._bp = undefined;
     this.touch = { fire: false, zoom: false, wnext: false, left: false, right: false, brake: false, drift: false, item: false, gas: false, jump: false, up: false, dn: false };
     this.wheelAngle = 0; this.wheelMax = 1.9; this.wheelHeld = false; this.gasV = 0; this.brakeV = 0; this.onscreen = false; this.scheme = 'buttons';
     this.state = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, reset: false, look: false, jump: false, gearUp: false, gearDn: false, manual: false, fire: false, zoom: false, wpnNext: false, wpnPrev: false, wpnSlot: -1 };
     this.combat = false; this.lookX = 0; this.lookY = 0; this.mouseBtn = { l: false, r: false }; this.sens = 1;
     this.device = 'keyboard';
+    this.lastReal = matchMedia('(pointer:coarse)').matches ? 'touch' : 'keyboard';   // last touch or keyboard input (used when a controller goes away)
+    this.uiCapture = false;   // set by the menu layer while a menu, overlay or photo mode has focus: race controls go neutral
+    this.padCapture = null;   // function(buttonIndex) while the settings screen waits for a controller button
     this.listeners = {};
     this.kbSteer = 0; this.btnSteer = 0; this.autoGas = false;
     this.padPrev = {};
@@ -78,7 +107,7 @@ export class Input {
       const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
       if (!inField && !NO_PREVENT.has(e.code) && (DEFAULT_PREVENT.has(e.code) || (this.boundCodes.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey))) e.preventDefault();
       if (e.repeat) return;
-      this.keys.add(e.code); this.device = 'keyboard';
+      this.keys.add(e.code); this.setDevice('keyboard');
       this.emit('key', e.code);
       if (this.binds.pause.includes(e.code)) this.emit('pause');
       if (this.binds.reset.includes(e.code)) { this.resetFlag = true; this.emit('reset'); }
@@ -87,7 +116,7 @@ export class Input {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.mouseSet.clear(); this.mouseBtn.l = this.mouseBtn.r = false; });
     // combat: mouse aims (pointer lock), left = fire, right = zoom, wheel = weapon
-    addEventListener('mousemove', (e) => { if (this.combat && document.pointerLockElement) { this.lookX += e.movementX * 0.0024 * this.sens; this.lookY += e.movementY * 0.0024 * this.sens; this.device = 'keyboard'; } });
+    addEventListener('mousemove', (e) => { if (this.combat && document.pointerLockElement) { this.lookX += e.movementX * 0.0024 * this.sens; this.lookY += e.movementY * 0.0024 * this.sens; this.setDevice('keyboard'); } });
     addEventListener('mousedown', (e) => {
       const ui = e.target.closest && e.target.closest('#ui, #dock, [data-tc]');
       if (!ui) this.mouseSet.add('Mouse' + e.button);
@@ -97,16 +126,40 @@ export class Input {
     });
     addEventListener('mouseup', (e) => { this.mouseSet.delete('Mouse' + e.button); if (e.button === 0) this.mouseBtn.l = false; if (e.button === 2) this.mouseBtn.r = false; });
     addEventListener('wheel', (e) => { if (this.combat && document.pointerLockElement) { this.wheelAcc = (this.wheelAcc || 0) + Math.sign(e.deltaY); } }, { passive: true });
+    // Device tracking: touch on any pointer touch, keyboard/mouse on a real mouse press outside the touch controls.
+    addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') this.setDevice('touch');
+      else if (!(e.target.closest && e.target.closest('[data-tc]'))) this.setDevice('keyboard');
+    }, { capture: true, passive: true });
+    addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > 12) this.setDevice('keyboard'); }, { passive: true });
     this.bindTouch();
-    this.rumbleOn = true; this.navT = 0; this.navHeld = {}; this.navLast = 0;
-    addEventListener('gamepadconnected', (e) => { this.device = 'gamepad'; this.emit('padconnect', e.gamepad.id || 'Controller'); });
-    addEventListener('gamepaddisconnected', () => { if (!this.pad()) this.device = 'keyboard'; this.emit('paddisconnect'); });
-    addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { document.body.classList.remove('using-pad'); } }, { passive: true });
-    const loop = (t) => { const dt = Math.min(0.1, (t - this.navLast) / 1000 || 0.016); this.navLast = t; try { this.navPoll(dt); } catch {} requestAnimationFrame(loop); };
+    this.rumbleOn = true;
+    addEventListener('gamepadconnected', (e) => { this.setDevice('gamepad'); this.emit('padconnect', e.gamepad.id || 'Controller'); });
+    addEventListener('gamepaddisconnected', () => { if (!this.pad()) this.setDevice(this.lastReal); this.emit('paddisconnect'); });
+    const loop = () => { try { this.padActivity(); } catch {} requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   }
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); return () => (this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn)); }
   emit(ev, ...a) { (this.listeners[ev] || []).forEach((f) => f(...a)); }
+
+  /** The single source of truth for the input device. Keeps body classes, touch controls and labels in step. */
+  setDevice(dev) {
+    if (dev !== 'gamepad') this.lastReal = dev;
+    if (dev === this.device) return;
+    this.device = dev; activeDevice = dev;
+    document.body.classList.toggle('using-pad', dev === 'gamepad');
+    document.body.classList.toggle('using-kbd', dev === 'keyboard');
+    this.refreshOnscreen();
+    this.emit('device', dev);
+  }
+  /** Any controller button or a stick past the dead zone counts as controller input. */
+  padActivity() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const p of pads) {
+      if (!p || !p.connected) continue;
+      if (p.buttons.some((b) => b.pressed) || p.axes.some((a) => Math.abs(a) > 0.4)) { this.setDevice('gamepad'); return; }
+    }
+  }
 
   /** Re-read binds when the stored profile changes (cheap: only rebuilds when the profile object is replaced). */
   sync() {
@@ -114,6 +167,7 @@ export class Input {
     if (p === this._bp) return;
     this._bp = p;
     this.binds = effectiveBinds(p?.settings?.binds);
+    this.padBinds = effectivePadBinds(p?.settings?.padBinds);
     this.boundCodes = new Set(Object.values(this.binds).flat());
   }
   /** True when any of the action's keys (or mouse buttons) is held. `excl` is a Set of codes to ignore. */
@@ -124,15 +178,28 @@ export class Input {
     }
     return false;
   }
+  /** Strongest value among the controller buttons bound to an action (triggers are analog). `excl` is a Set of button indices to ignore. */
+  padVal(p, action, excl) {
+    let m = 0;
+    for (const i of this.padBinds[action] || []) {
+      if (excl && excl.has(i)) continue;
+      const v = p.buttons[i] ? p.buttons[i].value : 0;
+      if (v > m) m = v;
+    }
+    return m;
+  }
+  padDown(p, action, excl) { return this.padVal(p, action, excl) > 0.5; }
+  /** True once when the action's controller button goes down. */
+  padEdge(p, action) { const v = this.padDown(p, action), was = !!this.padPrev[action]; this.padPrev[action] = v; return v && !was; }
 
   // On-screen controls (pointer events, so they work with touch and mouse): buttons, pedals and a steering wheel.
   bindTouch() {
     const map = { 'tc-left': 'left', 'tc-right': 'right', 'tc-brake': 'brake', 'tc-drift': 'drift', 'tc-item': 'item', 'tc-gas': 'gas', 'tc-jump': 'jump', 'tc-up': 'up', 'tc-dn': 'dn', 'tc-fire': 'fire', 'tc-zoom': 'zoom', 'tc-wnext': 'wnext' };
-    const set = (k, v, pt) => { this.touch[k] = v; if (pt === 'touch' && v) this.device = 'touch'; if (v && k === 'item') this.emit('touch-item'); };
+    const set = (k, v) => { this.touch[k] = v; if (v && k === 'item') this.emit('touch-item'); };
     document.addEventListener('pointerdown', (e) => {
       const el = e.target.closest && e.target.closest('[data-tc]'); if (!el) return;
       e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch {}
-      el.classList.add('down'); set(map[el.id], true, e.pointerType);
+      el.classList.add('down'); set(map[el.id], true);
       const up = () => { el.classList.remove('down'); set(map[el.id], false); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); el.removeEventListener('lostpointercapture', up); };
       el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
     }, { passive: false });
@@ -141,7 +208,7 @@ export class Input {
     if (wheel) {
       let id = null, last = 0;
       const ang = (e) => { const r = wheel.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)); };
-      wheel.addEventListener('pointerdown', (e) => { e.preventDefault(); id = e.pointerId; wheel.setPointerCapture(id); last = ang(e); this.wheelHeld = true; if (e.pointerType === 'touch') this.device = 'touch'; }, { passive: false });
+      wheel.addEventListener('pointerdown', (e) => { e.preventDefault(); id = e.pointerId; wheel.setPointerCapture(id); last = ang(e); this.wheelHeld = true; }, { passive: false });
       wheel.addEventListener('pointermove', (e) => {
         if (e.pointerId !== id) return;
         const a = ang(e); let d = a - last; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; last = a;
@@ -163,11 +230,11 @@ export class Input {
       z.innerHTML = '<div id="ct-look"></div><button id="tc-fire" data-tc class="tcb fire">FIRE</button><button id="tc-zoom" data-tc class="tcb zoom">ZOOM</button><button id="tc-wnext" data-tc class="tcb wpn">SWAP</button>';
       document.body.appendChild(z);
       for (const [id, key] of [['tc-fire', 'fire'], ['tc-zoom', 'zoom'], ['tc-wnext', 'wnext']]) {
-        const b = z.querySelector('#' + id), on = (v) => (e) => { e.preventDefault(); this.touch[key] = v; if (v && e.pointerType === 'touch') this.device = 'touch'; };
+        const b = z.querySelector('#' + id), on = (v) => (e) => { e.preventDefault(); this.touch[key] = v; };
         b.addEventListener('pointerdown', on(true)); b.addEventListener('pointerup', on(false)); b.addEventListener('pointercancel', on(false)); b.addEventListener('pointerleave', on(false));
       }
       const L = z.querySelector('#ct-look'); let id = null, lx = 0, ly = 0;
-      L.addEventListener('pointerdown', (e) => { id = e.pointerId; lx = e.clientX; ly = e.clientY; try { L.setPointerCapture(id); } catch {} if (e.pointerType === 'touch') this.device = 'touch'; });
+      L.addEventListener('pointerdown', (e) => { id = e.pointerId; lx = e.clientX; ly = e.clientY; try { L.setPointerCapture(id); } catch {} });
       L.addEventListener('pointermove', (e) => { if (e.pointerId !== id) return; this.lookX += (e.clientX - lx) * 0.006 * this.sens; this.lookY += (e.clientY - ly) * 0.005 * this.sens; lx = e.clientX; ly = e.clientY; });
       const end = (e) => { if (e.pointerId === id) id = null; }; L.addEventListener('pointerup', end); L.addEventListener('pointercancel', end);
     }
@@ -184,6 +251,17 @@ export class Input {
   poll(dt) {
     this.sync();
     const s = this.state, d = (a) => this.down(a);
+    const pad = this.device === 'gamepad' ? this.pad() : null;
+    // Controller edges are read even while a menu is open, so the held state never goes stale.
+    const eReset = !!pad && this.padEdge(pad, 'reset'), eCam = !!pad && this.padEdge(pad, 'camera');
+    if (this.uiCapture) {   // a menu, overlay or photo mode has focus: race controls stay neutral
+      s.steer = 0; s.throttle = 0; s.brake = 0; s.drift = false; s.item = false; s.look = false; s.jump = false; s.gearUp = false; s.gearDn = false;
+      s.fire = false; s.zoom = false; s.wpnNext = false; s.wpnPrev = false; s.wpnSlot = -1; s.reset = false; s.manual = !!this.manual;
+      this.resetFlag = false; this.kbSteer = 0; this.btnSteer = 0;
+      return s;
+    }
+    if (eReset) { this.resetFlag = true; this.emit('reset'); }
+    if (eCam) this.emit('padcamera');
     let steerT = (d('right') ? 1 : 0) - (d('left') ? 1 : 0);
     let thr = d('accel') ? 1 : 0;
     let brk = d('brake') ? 1 : 0;
@@ -204,31 +282,24 @@ export class Input {
     const rate = steerT === 0 ? 11 : 5.2;
     this.kbSteer += (steerT - this.kbSteer) * damp(rate, dt);
     let steer = Math.abs(this.kbSteer) < 0.01 ? 0 : this.kbSteer;
-    if (d('accel') || d('brake') || d('left') || d('right')) this.device = 'keyboard';
+    if (d('accel') || d('brake') || d('left') || d('right')) this.setDevice('keyboard');
 
-    // gamepad (Xbox / standard mapping): left stick steers, RT gas, LT brake, RB drift, Y item, LB jump, View respawn
-    const p = this.pad();
-    if (p) {
-      const rs = this.stick(p, 0, 1), gs = rs.x;
-      const rt = p.buttons[7] ? p.buttons[7].value : 0, lt = p.buttons[6] ? p.buttons[6].value : 0;
-      const a = p.buttons[0]?.pressed, b = p.buttons[1]?.pressed, x = p.buttons[2]?.pressed, y = p.buttons[3]?.pressed;
-      const lb = p.buttons[4]?.pressed, rb = p.buttons[5]?.pressed;
-      const dl = p.buttons[14]?.pressed, dr = p.buttons[15]?.pressed;
-      const any = Math.abs(gs) > 0.25 || rt > 0.2 || lt > 0.2 || a || b || x || y || lb || rb || dl || dr;
-      if (any) this.device = 'gamepad';
-      if (this.device === 'gamepad') {
-        steer = clamp(gs + (dr ? 1 : 0) - (dl ? 1 : 0), -1, 1);
-        thr = Math.max(rt, a ? 1 : 0); brk = Math.max(lt, b ? 1 : 0);
-        drift = !!(rb || x); item = !!y; jump = !!lb; gUp = !!p.buttons[12]?.pressed; gDn = !!p.buttons[13]?.pressed; look = !!(p.buttons[10]?.pressed || p.buttons[11]?.pressed);
-        if (this.combat) {   // RT fire, LT zoom, A gas, B brake, right stick aims, Y/D-pad ◂▸ weapon
-          const rs2 = this.stick(p, 2, 3, 0.12), zs = zoom ? 0.45 : 1;
-          this.lookX += rs2.x * 2.9 * dt * zs * this.sens; this.lookY += rs2.y * 2.2 * dt * zs * this.sens;
-          fire = rt > 0.35; zoom = lt > 0.35; thr = a ? 1 : 0; brk = b ? 1 : 0; steer = clamp(gs, -1, 1);
-          wNext = !!y || !!dr; wPrev = !!dl; item = false; look = false; gUp = gDn = false;
-        }
-        const edge = (n, i) => { const v = !!p.buttons[i]?.pressed, r = v && !this.padPrev[n]; this.padPrev[n] = v; return r; };
-        if (edge('start', 9)) this.emit('pause');
-        if (edge('back', 8)) { this.resetFlag = true; this.emit('reset'); }
+    // controller (Xbox / standard mapping); bindings in settings.padBinds. Left stick and D-pad left/right steer.
+    if (pad) {
+      const rs = this.stick(pad, 0, 1), dl = !!pad.buttons[14]?.pressed, dr = !!pad.buttons[15]?.pressed;
+      steer = clamp(rs.x + (dr ? 1 : 0) - (dl ? 1 : 0), -1, 1);
+      thr = this.padVal(pad, 'accel'); brk = this.padVal(pad, 'brake');
+      drift = this.padDown(pad, 'drift'); item = this.padDown(pad, 'item'); jump = this.padDown(pad, 'jump');
+      gUp = this.padDown(pad, 'shiftUp'); gDn = this.padDown(pad, 'shiftDown'); look = this.padDown(pad, 'look');
+      if (this.combat) {   // fire and zoom are analog triggers by default; the right stick aims; the accel and brake buttons skip the combat ones
+        const claimed = new Set(COMBAT_ACTIONS.flatMap((a) => this.padBinds[a] || []));
+        const rs2 = this.stick(pad, 2, 3, 0.12), zs = zoom ? 0.45 : 1;
+        this.lookX += rs2.x * 2.9 * dt * zs * this.sens; this.lookY += rs2.y * 2.2 * dt * zs * this.sens;
+        fire = fire || this.padVal(pad, 'fire') > 0.35; zoom = zoom || this.padVal(pad, 'zoom') > 0.35;
+        thr = this.padVal(pad, 'accel', claimed); brk = this.padVal(pad, 'brake', claimed);
+        steer = clamp(rs.x, -1, 1);
+        wNext = wNext || this.padDown(pad, 'weaponNext'); wPrev = wPrev || this.padDown(pad, 'weaponPrev');
+        item = false; look = false; gUp = gDn = false;
       }
     }
 
@@ -277,50 +348,22 @@ export class Input {
     try { if (a.playEffect) a.playEffect('dual-rumble', { startDelay: 0, duration: ms, strongMagnitude: clamp(strong, 0, 1), weakMagnitude: clamp(weak, 0, 1) }); else if (a.pulse) a.pulse(clamp(strong, 0, 1), ms); } catch {}
   }
 
-  // Menu navigation with the controller: D-pad / left stick moves focus, A selects, B goes back, LB/RB switch tabs.
-  navPoll(dt) {
-    const p = this.pad(); if (!p) return;
-    const root = document.getElementById('ui'); if (!root || !root.children.length) { this.navHeld = {}; this.navHadUI = false; return; }
-    if (!this.navHadUI) { this.navHadUI = true; this.navHeld = { a: 1, b: 1, lb: 1, rb: 1 }; }   // buttons held while a screen opens (e.g. gas at the finish) don't trigger it
-    const btn = (i) => !!p.buttons[i]?.pressed, st = this.stick(p, 0, 1, 0.5);
-    const held = { up: btn(12) || st.y < -0.5, dn: btn(13) || st.y > 0.5, lf: btn(14) || st.x < -0.5, rt: btn(15) || st.x > 0.5, a: btn(0), b: btn(1), lb: btn(4), rb: btn(5) };
-    const fire = (k) => { const h = this.navHeld[k]; if (!held[k]) { this.navHeld[k] = 0; return false; } if (h === undefined || h === 0) { this.navHeld[k] = -0.32; return true; } this.navHeld[k] = h + dt; if (this.navHeld[k] > 0) { this.navHeld[k] = -0.09; return true; } return false; };
-    const once = (k) => { const was = this.navHeld[k] === 1; this.navHeld[k] = held[k] ? 1 : 0; return held[k] && !was; };
-    const anyIn = held.up || held.dn || held.lf || held.rt || held.a || held.b || held.lb || held.rb;
-    if (anyIn) { this.device = 'gamepad'; document.body.classList.add('using-pad'); }
-    if (!document.body.classList.contains('using-pad')) return;
-    const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 4 && r.height > 4 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.disabled; };
-    const list = [...root.querySelectorAll('button, a[href], input, select, textarea, [data-act], [data-p], [data-id], [role="button"], [tabindex]:not([tabindex="-1"])')].filter(vis);
-    let cur = document.activeElement && root.contains(document.activeElement) && list.includes(document.activeElement) ? document.activeElement : null;
-    const setFocus = (el) => { root.querySelectorAll('.padfocus').forEach((e) => e.classList.remove('padfocus')); if (!el) return; el.classList.add('padfocus'); try { el.focus({ preventScroll: true }); } catch {} el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
-    if (!cur && list.length) { cur = list.find((e) => e.classList.contains('primary')) || list[0]; setFocus(cur); }
-    if (!cur) return;
-    if (!cur.classList.contains('padfocus')) setFocus(cur);
-    const isRange = cur.tagName === 'INPUT' && cur.type === 'range';
-    const dirs = [['up', 0, -1], ['dn', 0, 1], ['lf', -1, 0], ['rt', 1, 0]];
-    for (const [k, dx, dy] of dirs) {
-      if (!fire(k)) continue;
-      if (isRange && dx) { const step = +cur.step || 1; cur.value = clamp(+cur.value + dx * step, +cur.min, +cur.max); cur.dispatchEvent(new Event('input', { bubbles: true })); cur.dispatchEvent(new Event('change', { bubbles: true })); continue; }
-      const r0 = cur.getBoundingClientRect(), cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2; let best = null, bs = 1e12;
-      for (const el of list) { if (el === cur) continue; const r = el.getBoundingClientRect(), ex = r.left + r.width / 2 - cx, ey = r.top + r.height / 2 - cy, along = ex * dx + ey * dy, perp = Math.abs(ex * dy) + Math.abs(ey * dx);
-        if (along <= 2) continue; const sc = along + perp * 2.2; if (sc < bs) { bs = sc; best = el; } }
-      if (best) { cur = best; setFocus(cur); }
-    }
-    if (once('a')) { if (cur.tagName === 'INPUT' && (cur.type === 'text' || cur.type === 'search' || cur.type === 'password')) cur.focus(); else cur.click(); }
-    if (once('b')) { const back = root.querySelector('[data-act="back"], .back, [data-p="resume"], #skip, [data-act="menu"]'); if (back && vis(back)) back.click(); }
-    const tabs = [...root.querySelectorAll('[role="tab"], .tabs > *, .seg > *, .chips > *')].filter(vis);
-    if (tabs.length > 1) { const ai = Math.max(0, tabs.findIndex((t) => t.classList.contains('on') || t.classList.contains('active') || t.getAttribute('aria-selected') === 'true')); if (once('lb')) { const t = tabs[(ai + tabs.length - 1) % tabs.length]; t.click(); } if (once('rb')) { const t = tabs[(ai + 1) % tabs.length]; t.click(); } }
-  }
-
   configure({ scheme, onscreen, autoGas, manual }) { this.manual = !!manual; this.scheme = scheme === 'wheel' ? 'wheel' : 'buttons'; this.autoGas = !!autoGas; this.onscreenMode = onscreen; this.refreshOnscreen(); }
-  refreshOnscreen() { const m = this.onscreenMode || 'auto'; this.onscreen = m === 'on' || (m === 'auto' && this.device === 'touch'); }
+  /** Touch controls are on for touch input (Auto) or always (Always), but never while a controller is in use. They only show during a race. */
+  refreshOnscreen() {
+    const m = this.onscreenMode || 'auto', d = this.device;
+    this.onscreen = d !== 'gamepad' && (m === 'on' || (m === 'auto' && d === 'touch'));
+    const show = this.onscreen && document.body.classList.contains('racing');
+    document.body.classList.toggle('touchmode', show);
+    const t = document.getElementById('touch'); if (t) t.hidden = !show;
+  }
 
   anyPress() { return this.keys.size > 0; }
 }
 
 export function keyHints(device) {
   if (device === 'touch') return { accel: 'the GAS pedal', steer: 'the wheel / arrow pads', brake: 'the BRAKE pedal', drift: 'DRIFT', item: 'ITEM', reset: 'Menu → Respawn', jump: 'JUMP', shiftUp: 'SHIFT+', shiftDn: 'SHIFT−' };
-  if (device === 'gamepad') return { accel: 'RT', steer: 'Left stick', brake: 'LT', drift: 'RB', item: 'Y', reset: 'View', jump: 'LB', shiftUp: 'D-pad ↑', shiftDn: 'D-pad ↓' };
+  if (device === 'gamepad') return { accel: padName('accel'), steer: 'Left stick', brake: padName('brake'), drift: padName('drift'), item: padName('item'), reset: padName('reset'), jump: padName('jump'), shiftUp: padName('shiftUp'), shiftDn: padName('shiftDown') };
   const b = effectiveBinds(store.profile?.settings?.binds), n = (...as) => as.map((a) => namesOf(b[a])).join(' ');
   return { accel: n('accel'), steer: n('left', 'right'), brake: n('brake'), drift: n('drift'), item: n('item'), reset: n('reset'), jump: n('jump'), shiftUp: n('shiftUp'), shiftDn: n('shiftDown') };
 }

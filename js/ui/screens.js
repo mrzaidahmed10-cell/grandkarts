@@ -12,7 +12,7 @@ import { trackMap, ZONE_COLORS } from './trackmap.js';
 import { confetti } from './helpers.js';
 import { CLASSES, DIFFICULTIES, classFor } from '../core/skill.js';
 import { ITEM_INFO } from '../core/race.js';
-import { keyHints, keyName, codeName, effectiveBinds, BIND_ACTIONS, KEY_ONLY_ACTIONS } from '../input.js';
+import { keyHints, keyName, codeName, effectiveBinds, effectivePadBinds, padLabel, PAD_ACTIONS, BIND_ACTIONS, KEY_ONLY_ACTIONS } from '../input.js';
 import { fmtTime, ordinal } from '../core/util.js';
 
 const trackName = (id) => { const m = id.endsWith('~m'), b = m ? id.slice(0, -2) : id; return (TRACK_DEFS.find((t) => t.id === b)?.name || id) + (m ? ' (Mirror)' : ''); };
@@ -431,6 +431,12 @@ export const screens = {
         <div class="tiny dim" style="margin-bottom:6px">Rebind, then press a key or mouse button. Esc cancels, Backspace clears. A key taken from another action unbinds it there.</div>
         <div id="kbrows"></div>
         <div class="row" style="justify-content:space-between;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap"><span id="kbnote" class="tiny" role="status" aria-live="polite" style="color:#ffd568;min-height:16px"></span><button class="btn sm ghost" data-kb-all>Reset all to default</button></div>
+      </div>
+      <div class="panel pad" style="max-width:640px;width:100%;margin-top:14px" id="padpanel">
+        <h3 style="margin-bottom:4px">Controller</h3>
+        <div class="tiny dim" style="margin-bottom:6px">Rebind, then press a controller button. B cancels, X clears. Menus always use A (select), B (back), D-pad or left stick (move), LB / RB (tabs) and Start (pause).</div>
+        <div id="padrows"></div>
+        <div class="row" style="justify-content:space-between;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap"><span id="padnote" class="tiny" role="status" aria-live="polite" style="color:#ffd568;min-height:16px"></span><button class="btn sm ghost" data-pad-all>Reset controller to default</button></div>
       </div></div>`);
     el.addEventListener('click', (e) => {
       const q = e.target.closest('[data-q]'); if (q) { store.updateSettings({ quality: q.dataset.q }); this.game.applyQuality(); $$('#q .opt', el).forEach((b) => b.classList.toggle('on', b === q)); this.audio.sfx('ui'); }
@@ -503,6 +509,49 @@ export const screens = {
       if (rs) { const ov = { ...(store.profile.settings.binds || {}) }; delete ov[rs.dataset.kbReset]; store.updateSettings({ binds: ov }); note(''); renderKeys(); this.audio.sfx('ui'); return; }
       if (e.target.closest('[data-kb-all]')) { store.updateSettings({ binds: {} }); note('All key binds reset to default.'); renderKeys(); this.audio.sfx('ui'); }
     });
+    // Controller bindings: the keyboard rows' twin. Capture takes the next controller button (B cancels, X clears).
+    const PAD_LABEL = Object.fromEntries(BIND_ACTIONS);
+    let padCap = null;
+    const padNote = (msg) => { const n = $('#padnote', el); if (n) n.textContent = msg || ''; };
+    const renderPad = () => {
+      const ov = store.profile.settings.padBinds || {}, eff = effectivePadBinds(ov);
+      $('#padrows', el).innerHTML = PAD_ACTIONS.map((a) => {
+        const custom = Object.prototype.hasOwnProperty.call(ov, a), on = padCap === a;
+        const chips = eff[a].length ? [...new Set(eff[a].map(padLabel))].map((n) => `<kbd>${esc(n)}</kbd>`).join(' ') : '<span class="tiny dim">unbound</span>';
+        return `<div class="srow kbrow${on ? ' capturing' : ''}"><div class="kb-l"><b>${esc(PAD_LABEL[a])}</b>${custom ? '<div class="tiny dim">custom</div>' : ''}</div><div class="kb-keys">${on ? '<span class="tiny kb-wait">Press a controller button… (B cancels, X clears)</span>' : chips}</div><div class="opts"><button class="btn sm" data-pad-rebind="${a}"${padCap ? ' disabled' : ''}>${on ? 'Waiting' : 'Rebind'}</button><button class="btn sm ghost" data-pad-reset="${a}"${custom ? '' : ' disabled'}>Reset</button></div></div>`;
+      }).join('');
+    };
+    const setPad = (a, codes) => {
+      const ov = { ...(store.profile.settings.padBinds || {}) }, eff = effectivePadBinds(ov), gone = [];
+      if (codes.length) for (const o of PAD_ACTIONS) {
+        if (o === a) continue;
+        const hit = eff[o].filter((c) => codes.includes(c));
+        if (!hit.length) continue;
+        ov[o] = eff[o].filter((c) => !codes.includes(c));
+        gone.push(`${[...new Set(hit.map(padLabel))].join(' / ')} from ${PAD_LABEL[o]}`);
+      }
+      ov[a] = codes;
+      store.updateSettings({ padBinds: ov });
+      padNote(gone.length ? `Unbound ${gone.join('; ')}.` : '');
+    };
+    const finishPad = (msg) => { this.input.padCapture = null; padCap = null; renderPad(); if (msg) padNote(msg); };
+    const startPadCap = (a) => {
+      if (padCap || this.input.padCapture) return;
+      padCap = a; renderPad(); padNote('');
+      this.input.padCapture = (i) => {
+        if (!el.isConnected) { this.input.padCapture = null; padCap = null; return; }   // left the screen mid-capture
+        if (i === 1) return finishPad('Cancelled.');
+        if (i === 2) { setPad(a, []); return finishPad(`${PAD_LABEL[a]} cleared.`); }
+        setPad(a, [i]); finishPad();
+      };
+    };
+    el.addEventListener('click', (e) => {
+      const pr = e.target.closest('[data-pad-rebind]'); if (pr) { startPadCap(pr.dataset.padRebind); return; }
+      const ps = e.target.closest('[data-pad-reset]');
+      if (ps) { const ov = { ...(store.profile.settings.padBinds || {}) }; delete ov[ps.dataset.padReset]; store.updateSettings({ padBinds: ov }); padNote(''); renderPad(); this.audio.sfx('ui'); return; }
+      if (e.target.closest('[data-pad-all]')) { store.updateSettings({ padBinds: {} }); padNote('Controller reset to default.'); renderPad(); this.audio.sfx('ui'); }
+    });
+    renderPad();
     renderKeys();
     this.bind(el, { retake: () => this.screenIntro('placement'), tut: () => { this.screenIntro('tutorial'); }, acct: async () => { if (store.signedIn) await store.logout(); this.screenTitle(); } });
   },
@@ -514,7 +563,7 @@ export const screens = {
     const itemDesc = { turbo: 'Instant speed boost.', triple: 'Three boosts — use them one at a time.', oil: 'Drop a slick behind you; rivals who hit it spin out.', mine: 'Leave a mine on the road.', seeker: 'Homing pod that chases the kart ahead.', shield: 'Absorbs one hit.' };
     const el = this.show(`<div class="screen shade-full"><div class="top">${back()}<h2>How to play</h2></div>
       <div class="help-grid">
-        <div class="panel"><h3>Controls</h3><div class="small col" style="gap:6px"><div>Accelerate <kbd>${kb.accel}</kbd></div><div>Steer <kbd>${kb.steer}</kbd></div><div>Brake / reverse <kbd>${kb.brake}</kbd></div><div>Drift <kbd>${kb.drift}</kbd></div><div>Use item <kbd>${kb.item}</kbd></div><div>Jump <kbd>${kb.jump}</kbd> (2 s cooldown) · hold Drift in the air + steer / <kbd>${keyName('accel')}</kbd><kbd>${keyName('brake')}</kbd> to flip, land clean for a boost</div><div>Manual gears <kbd>${kb.shiftUp}</kbd> up · <kbd>${kb.shiftDn}</kbd> down (Settings → Transmission)</div><div>Respawn <kbd>${kb.reset}</kbd> · Look back <kbd>${keyName('look')}</kbd> · Pause <kbd>${keyName('pause')}</kbd> · Change keys in Settings → Key binds</div><div class="dim tiny" style="margin-top:6px">Xbox controller: ${pad.steer} steers · ${pad.accel} gas · ${pad.brake} brake / reverse · ${pad.drift} drift · ${pad.item} item · ${pad.jump} jump · ${pad.reset} respawn · Menu to pause. In menus: D-pad / stick to move, A select, B back. Touch / mouse: on-screen steering wheel or arrow pads, plus gas and brake pedals (Settings → Steering style).</div></div></div>
+        <div class="panel"><h3>Controls</h3><div class="small col" style="gap:6px"><div>Accelerate <kbd>${k.accel}</kbd></div><div>Steer <kbd>${k.steer}</kbd></div><div>Brake / reverse <kbd>${k.brake}</kbd></div><div>Drift <kbd>${k.drift}</kbd></div><div>Use item <kbd>${k.item}</kbd></div><div>Jump <kbd>${k.jump}</kbd> (2 s cooldown) · hold Drift in the air + steer / <kbd>${keyName('accel')}</kbd><kbd>${keyName('brake')}</kbd> to flip, land clean for a boost</div><div>Manual gears <kbd>${k.shiftUp}</kbd> up · <kbd>${k.shiftDn}</kbd> down (Settings → Transmission)</div><div>Respawn <kbd>${k.reset}</kbd> · Look back <kbd>${keyName('look')}</kbd> · Pause <kbd>${keyName('pause')}</kbd> · Change keys in Settings → Key binds</div><div class="dim tiny" style="margin-top:6px">Xbox controller: ${pad.steer} steers · ${pad.accel} gas · ${pad.brake} brake / reverse · ${pad.drift} drift · ${pad.item} item · ${pad.jump} jump · ${pad.reset} respawn · Menu to pause. In menus: D-pad / stick to move, A select, B back. Touch / mouse: on-screen steering wheel or arrow pads, plus gas and brake pedals (Settings → Steering style).</div></div></div>
         <div class="panel"><h3>Drifting</h3><div class="small">Tap drift while turning to hop into a slide. Hold it and the meter charges through <b style="color:#7dd3ff">blue</b>, <b style="color:#ffb02e">orange</b> and <b style="color:#d27dff">purple</b>. Release to fire a turbo boost — the longer the slide, the bigger the boost.</div></div>
         <div class="panel"><h3>Rocket start</h3><div class="small">Hold accelerate as the last light goes out for a free burst off the line — but go too early and you’ll stall.</div></div>
         <div class="panel"><h3>Surfaces</h3><div class="small">Stay on the tarmac: grass and sand slow you down. <b style="color:#9fe8ff">Ice</b> removes grip, <b style="color:#8ab4ff">wet</b> patches loosen it, and kerbs are safe to clip. Boost pads give a free burst.</div></div>

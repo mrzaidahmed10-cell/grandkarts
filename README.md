@@ -97,3 +97,88 @@ Fifteen roof-mounted weapons in `WEAPONS` (`js/core/combat.js`): Gatling, Scatte
 
 ## Combat arenas (Game Modes only)
 Arenas are flagged `arena: true` in `js/core/tracks.js` and listed only in the Game Modes picker (`ARENA_TRACKS`); `RACE_TRACKS` now holds circuits only, so quick race, cups, the party race picker and the demo never show them. Arena defs carry `obstacles` (`circle` or `box`, box `w` across / `d` along its heading `h`, optional `top` height), `spawns` ({x,z,h}), and `itemPoints`. Eight arenas: Crater, Foundry, Colosseum, Junkyard Derby, Orbital Dock, Frozen Lake, Pirate Cove, Reactor Core. Cover collides in `Race.collideObstacles` (push-out, bounce, speed scrub on impact). Shots can use `track.blockedBy(x, z, y)`, which returns the covering obstacle or null. Visuals are built per theme in `js/render/themes_arena.js` (`obstacles(ctx, obs)`) from the factories in `props_arena.js`, and the minimap and thumbnail draw the true footprints. `node tools/combat-sim.mjs` runs every arena.
+
+## Controller, keyboard and menus
+
+- **Input device**: `input.device` is `touch`, `gamepad` or `keyboard`, set by the last real input. Touch controls appear only for touch input and are hidden while a controller is in use. The HUD and key hints show controller glyphs while a controller is active.
+- **Menu navigation** (`js/ui/nav.js`): D-pad or left stick moves focus spatially; A selects; B goes back; LB / RB switch tab rows; right stick or LT / RT scrolls; Y opens the party dock; Start pauses. Keyboard: arrows or WASD move, Enter or Space select, Backspace goes back.
+- **Gamepad keyboard**: text fields open an on-screen keyboard when a controller is in use (A types, X deletes, Y space, Start done, B cancels).
+- **Race and photo**: Start pauses, the right stick click switches camera. Photo mode uses the left stick to orbit, triggers to zoom, LB / RB to raise or lower, X to capture, Y for filters.
+- **Controller bindings** are in Settings → Key binds → Controller, stored in `settings.padBinds` (button indices, standard mapping). Menu navigation buttons are fixed.
+
+## Vehicle physics (chassis, tyres, drivetrain)
+
+The race sim (`js/core/race.js`) uses a bicycle chassis with per-axle tyres, integrated at 1/60 s with 5 substeps. It stays deterministic and uses the same `Race` API.
+
+- **Chassis:** `chassis(state, P, controls, dt)` is a pure function (no track access). Body velocity and yaw are integrated in world space. Yaw inertia is `P.k2 = 0.2·wheelbase²`.
+- **Tyres:** each axle uses a Pacejka-lite lateral curve (`TYRE.B`, `TYRE.C`) inside a friction ellipse. Longitudinal demand is capped at the axle peak. Peak capacity grows with load to the power 0.92, so transfer costs total grip.
+- **Load transfer:** longitudinal shifts front/rear from the last substep's acceleration. Lateral shifts side to side. Both use the `cgHeight / wheelbase` and `cgHeight / track` ratios.
+- **Locked tyres:** braking past the peak without ABS locks the wheel. A locked tyre uses sliding friction against its own velocity (about 0.78 of peak). The handbrake locks the rear (`TYRE.HB` caps its force).
+- **Surfaces:** road / kerb / off-road (scaled by the `offroad` stat) / ice / sand / wet mu tables. `gripMul` (weather) applies on top. Standing water (hydroplaning) reduces grip above about 25 m/s in wet weather.
+- **Tyre state:** `k.tyreT` (temperature, warms grip) and `k.tyreWear` (small, capped at 12%).
+- **Speed-sensitive steering:** road-wheel angle drops up to 45% at top speed.
+
+### Per-vehicle fields (`js/core/vehicles.js`)
+
+`VEHICLE_PHYS[id]` holds optional fields; missing ones fall back to `PHYS_DEFAULT`.
+
+| key | meaning |
+|---|---|
+| `drive` | `'rwd'` \| `'fwd'` \| `'awd'` (AWD splits 50/50) |
+| `bal` | static front weight fraction |
+| `cg` | CG height (m) |
+| `wb` | wheelbase (m) |
+| `track` | track width (m) |
+| `df` | aero downforce 0..1 |
+| `grip` | tyre grip multiplier |
+| `ind` | `'na'` \| `'turbo'` (lag, blow-off) \| `'blower'` (instant) \| `'ev'` |
+| `gears` | gear count (6 typical, 1 for EV). Ratios are geometric from 0.22 to top gear. |
+
+`GRIP_SCALE` (currently 1.35) scales the whole tyre budget. It was tuned so AI lap times stay near the pre-chassis baseline.
+
+### Drivetrain
+
+- Torque curve with a gearbox of `gears` ratios, shift cut, rev limiter, and engine braking (`k.nr`).
+- Auto shifts on rpm and load, with earlier kick-down under throttle.
+- Launch control: hold throttle and brake together at a standstill. Releasing gives a short burst (`k.launch`, `k.launchT`).
+- Turbo: boost builds with lag (`k.turbo`), and the blower is instant.
+
+### Driver assists
+
+- Levels: `settings.assists` = `'off'` \| `'standard'` \| `'full'`. Default is `'standard'`, and unknown values also map to standard.
+- `off`: no ABS, no TC.
+- `standard`: ABS and traction control.
+- `full`: ABS, TC, stability control (yaw pulled toward what the steering asks for, within grip), steering assist (trims lock when the rear slides), and the `line` flag (racing-line / braking guide, UI only, not rendered).
+- Wiring: `main.js` `playRace` calls `setRaceAssists(store.profile.settings.assists)`. The module default is read by every `Race` constructed without `opts.assists`. AI always runs with ABS and TC.
+- Overriding per race: `new Race({ assists: 'full' })`, or an object such as `{ abs: true, tc: false }`.
+
+### Collisions and walls
+
+- Car-to-car contact is mass-aware. A glancing hit applies Coulomb friction along the contact tangent (mu 0.25), which spins both cars (yaw changes are clamped to ±1.2 rad/s).
+- Walls bleed tangential speed in proportion to the impact (scrape), and the friction nudges the nose (clamped to ±1.5 rad/s).
+
+### Visuals
+
+`updateKartVisual` uses `k.roll` (lateral load), `k.pitch` (fore-aft load), `k.squat` (rear squat under power), `k.wheelSpin` (drive slip) and `k.wheelLock` (locked wheels). All are smoothed in `stepKart`.
+
+### Audio hook
+
+`audio.updateEngine(...)` accepts optional `turbo` (0..1, use `k.turbo`) and `wheelLock` (0..1, use `k.wheelLock`). These are not yet passed from `game.js`.
+
+### Tests
+
+- `node tools/test-physics.mjs`: includes understeer gradient sign, weight transfer, ABS stopping distance < locked, power oversteer (RWD vs FWD), handbrake rotation, TC on ice, assists, gearbox, glancing contact spin, tyre state bounds and determinism.
+- `node tools/sim.mjs`: prints best lap per track and skill. Exit code 1 if any race fails to finish, respawns, or has a lap time outside 15–150 s.
+
+### Known gaps
+
+- Nothing was tested by feel. Numbers are tuned against sim lap times and stability checks only.
+- The handbrake spins a kart violently at high speed. Drifting is physically driven, so tier boosts rarely fire.
+- Ice (frost) is grip-limited now and about 25–40% slower than before.
+- Skill spread on redwood and ridge was already flat before this change and is still flat.
+
+## Visual realism notes
+- Settings keys read by the renderer (all default **on** when unset): `motionBlur` (speed radial blur), `reflections` (environment light/reflections at 50% when off), `glare` (sun halo when facing the sun). The settings screen does not expose them yet.
+- Quality tiers are unchanged: low = direct render, medium = HDR + grade, high = MSAA 4 + bloom + PCFSoft shadows.
+- Wet races: tarmac puddles follow the weather wetness (world-space noise mask, no extra draw calls).
+- Each car has a ground-contact blob (one instanced draw for all cars); brake discs and tail lamps glow with the physics' brake pressure.

@@ -1,6 +1,6 @@
 // GrandKarts — app orchestration: boot, screen flow, race lifecycle, onboarding (test drive → skill check).
 import { Game } from './game.js';
-import { Input } from './input.js';
+import { Input, keyName } from './input.js';
 import { Audio as GameAudio } from './audio.js';
 import { store } from './store.js';
 import { api } from './api.js';
@@ -11,6 +11,7 @@ import { screens2 } from './ui/screens2.js';
 import { screens3 } from './ui/screens3.js';
 import { screens4 } from './ui/screens4.js';
 import { COMBAT_MODES } from './core/combat.js';
+import { setRaceAssists } from './core/race.js';
 import { evaluate, applyResult, liveStates, totalStars, EVENT_BY_ID } from './core/career.js';
 import { updateLife, checkAchievements } from './core/achievements.js';
 import { settleRace } from './core/economy.js';
@@ -24,6 +25,7 @@ import { Mesh, packKart } from './net.js';
 import { runTutorial } from './flow/tutorial.js';
 import { runPlacement } from './flow/placement.js';
 import { mountDock } from './ui/dock.js';
+import { Nav } from './ui/nav.js';
 
 GameAudio.prototype.startMusicOnce = function (style) { if (!this.music || this.music.style !== style) this.startMusic(style); };
 const POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
@@ -37,26 +39,32 @@ class App {
     this.hud = new HUD($('#hud'));
     const settings = new Proxy({}, { get: (_, k) => store.profile.settings[k] });
     this.game = new Game($('#gl'), { input: this.input, audio: this.audio, settings });
-    if (matchMedia('(pointer:coarse)').matches) this.input.device = 'touch';
+    if (matchMedia('(pointer:coarse)').matches) this.input.setDevice('touch');
     this.wire();
+    this.nav = new Nav(this);
   }
 
   wire() {
+    this.input.on('device', () => this.syncKeyLabels());
+    this.input.on('padcamera', () => { if (this.raceCtl && !this.paused && !this.finishedUi && this.game.mode === 'race') this.nextCamera(); });
     this.input.on('padconnect', (id) => this.coach?.toast?.(/xbox|045e/i.test(id) ? 'Xbox controller connected' : 'Controller connected', 1800));
     this.input.on('pause', () => {
+      if (this.nav?.handlePause()) return;
       if (this.raceCtl && this.game.mode === 'race' && !this.finishedUi) this.paused ? this.hidePause() : this.showPause();
       else if (!this.raceCtl) this.backFn?.();
     });
     $('#tc-pause').addEventListener('click', () => this.raceCtl && (this.paused ? this.hidePause() : this.showPause()));
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.raceCtl && !this.paused && this.game.mode === 'race') this.showPause(); });
     addEventListener('pointerdown', () => { this.audio.ensure(); }, { passive: true });
-    addEventListener('keydown', (e) => { if ((this.game.input?.binds?.camera || ['KeyV']).includes(e.code) && !e.repeat && this.raceCtl && !this.paused && !this.finishedUi && this.game.mode === 'race') this.nextCamera(); this.menuKeys(e); });
+    addEventListener('keydown', (e) => { if ((this.game.input?.binds?.camera || ['KeyV']).includes(e.code) && !e.repeat && this.raceCtl && !this.paused && !this.finishedUi && this.game.mode === 'race') this.nextCamera(); });
     let lastHover = null;
     this.root.addEventListener('pointerover', (e) => { if (e.pointerType === 'touch') return; const b = e.target.closest('.btn,.mitem,.opt,.tile,button'); if (b && b !== lastHover) { lastHover = b; this.audio.sfx('ui-hover'); } });
     $('#tc-cam')?.addEventListener('click', () => this.raceCtl && !this.paused && this.nextCamera());
-    store.on((p) => { this.applyAudio(p); this.applyControls(p); });
+    store.on((p) => { this.applyAudio(p); this.applyControls(p); this.syncKeyLabels(); });
     addEventListener('beforeunload', () => { store.flush?.(); });
   }
+  /** Jump-button hint in the HUD follows the active device (key or controller glyph). */
+  syncKeyLabels() { const j = keyName('jump').split(' / ')[0]; document.querySelectorAll('#h-jump kbd').forEach((k) => (k.textContent = j)); }
   nextCamera() { const n = this.game.cycleCamera(); store.updateSettings({ camera: this.game.camMode }); this.audio.sfx('ui-ok'); this.coach.toast('Camera: ' + n, 900); }
   applyControls(p = store.profile) { const c = p.settings; this.input.configure({ scheme: c.controls, onscreen: c.onscreen, autoGas: c.autoGas, manual: c.manual }); }
   applyAudio(p = store.profile) { const s = p.settings; this.audio.setVolumes({ master: s.master, music: s.music, sfx: s.sfx }); }
@@ -115,10 +123,11 @@ class App {
   playRace(cfg) {
     return new Promise(async (resolve) => {
       this.cleanupRace(false);
+      setRaceAssists(store.profile.settings.assists);   // driver assists for this race: off | standard | full (default standard)
       this.raceCtl = { cfg, resolve }; this.finishedUi = false; this.paused = false;
       this.root.innerHTML = ''; this.setBack(null);
       this.hud.setTrack(cfg.trackId); this.hud.setObjectives(null); this.hud.show(true);
-      this.applyControls(); this.input.refreshOnscreen(); const touch = this.input.onscreen; document.body.classList.toggle('touchmode', touch); if (touch) this.rotateHint(); $('#touch').hidden = !touch; $('#touch').dataset.scheme = this.input.scheme; $('#touch').classList.toggle('manual', !!store.profile.settings.manual);
+      document.body.classList.add('racing'); this.applyControls(); this.input.refreshOnscreen(); const touch = this.input.onscreen; document.body.classList.toggle('touchmode', touch); if (touch) this.rotateHint(); $('#touch').hidden = !touch; $('#touch').dataset.scheme = this.input.scheme; $('#touch').classList.toggle('manual', !!store.profile.settings.manual);
       const full = {
         ...cfg,
         onFrame: (snap) => { this.hud.update(snap, cfg.hud || {}); if (cfg.liveObjs) cfg.liveObjs(snap); },
@@ -135,6 +144,7 @@ class App {
     });
   }
   cleanupRace(resolveNull = true) {
+    document.body.classList.remove('racing'); this.input.refreshOnscreen();
     this.hud.show(false); $('#touch').hidden = true; this.coach.hide(); this.coach.onSkip = null; document.body.classList.remove('touchmode');
     $('#pause')?.remove(); this.paused = false; this.game.pause(false);
     const c = this.raceCtl; this.raceCtl = null; if (c && resolveNull) c.resolve(null);

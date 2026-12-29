@@ -21,10 +21,12 @@ const GradeShader = {
     uHit: { value: 0 },        // impact flash (red vignette)
     uAspect: { value: 1 },
     uTaps: { value: 8 },
+    uSunUV: { value: new THREE.Vector2(-9, -9) }, // sun position on screen (uv); off-screen = no glare
+    uSunVis: { value: 0 },                          // 0..1 how much of the sun is in view / not overcast
   },
   vertexShader: /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float uSpeed, uBoost, uVig, uFringe, uSat, uCon, uHit, uAspect; uniform vec3 uTint; uniform int uTaps;
+    uniform sampler2D tDiffuse; uniform float uSpeed, uBoost, uVig, uFringe, uSat, uCon, uHit, uAspect, uSunVis; uniform vec3 uTint; uniform int uTaps; uniform vec2 uSunUV;
     varying vec2 vUv;
     void main(){
       vec2 c = vUv - 0.5; float r2 = dot(c * vec2(uAspect, 1.0), c * vec2(uAspect, 1.0));
@@ -51,6 +53,9 @@ const GradeShader = {
       col = (col - 0.18) * uCon + 0.18; col = max(col, 0.0);
       col *= uTint;
       col += vec3(0.05, 0.16, 0.30) * uBoost * smoothstep(0.1, 0.6, r2) * 0.9;
+      // sun glare: a soft streak-free bloom halo around the sun's screen position when the camera faces it
+      vec2 gd = (vUv - uSunUV) * vec2(uAspect, 1.0); float gr2 = dot(gd, gd);
+      col += vec3(1.0, 0.93, 0.8) * (exp(-gr2 * 110.0) * 0.22 + exp(-gr2 * 7.0) * 0.03) * uSunVis;
       // vignette
       float v = smoothstep(0.12, 0.62, r2);
       col *= 1.0 - v * uVig;
@@ -103,6 +108,7 @@ export class Post {
     u.uSpeed.value += (p.speed * (this.quality === 'high' ? 1 : 0.55) - u.uSpeed.value) * k;
     u.uBoost.value += (p.boost - u.uBoost.value) * k;
     u.uHit.value += (p.hit - u.uHit.value) * (1 - Math.exp(-dt * 14));
+    u.uSunUV.value.set(p.sunU ?? -9, p.sunV ?? -9); u.uSunVis.value = p.sunVis ?? 0;
     this.composer.render(dt);
   }
   dispose() {

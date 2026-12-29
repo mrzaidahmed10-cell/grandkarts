@@ -207,17 +207,66 @@ export const STRIPES = [
   { id: 'checker', name: 'Checker' },
 ];
 
-// Derive physics constants from the 0..1 stats.
+// Global tyre grip scale (m/s^2 budget multiplier). Tuned so lap times stay near the pre-chassis baseline.
+export const GRIP_SCALE = 1.35;
+// Chassis / drivetrain data for the sim (optional; see README "Vehicle physics").
+// drive: 'rwd' | 'fwd' | 'awd'   bal: front static weight fraction   cg: CG height (m)   wb: wheelbase (m)
+// track: track width (m)   df: aero downforce 0..1   grip: tyre grip multiplier   ind: 'na' | 'turbo' | 'blower' | 'ev'
+// gears: gearbox ratios (1 = single-speed EV reduction)
+export const VEHICLE_PHYS = {
+  comet:      { drive: 'rwd', bal: 0.42, cg: 0.22, wb: 1.6, track: 1.0, df: 0.15, grip: 1.00, ind: 'na',     gears: 6 },
+  bruiser:    { drive: 'rwd', bal: 0.45, cg: 0.30, wb: 1.7, track: 1.1, df: 0.05, grip: 0.95, ind: 'na',     gears: 6 },
+  whisper:    { drive: 'rwd', bal: 0.40, cg: 0.20, wb: 1.45, track: 0.95, df: 0.15, grip: 1.00, ind: 'na',   gears: 6 },
+  pip:        { drive: 'fwd', bal: 0.60, cg: 0.40, wb: 2.2, track: 1.3, df: 0.00, grip: 0.95, ind: 'na',     gears: 5 },
+  dart:       { drive: 'awd', bal: 0.56, cg: 0.42, wb: 2.3, track: 1.4, df: 0.05, grip: 1.00, ind: 'turbo',  gears: 6 },
+  roadster:   { drive: 'rwd', bal: 0.52, cg: 0.42, wb: 2.4, track: 1.45, df: 0.05, grip: 0.98, ind: 'na',    gears: 6 },
+  fennec:     { drive: 'awd', bal: 0.55, cg: 0.42, wb: 2.5, track: 1.45, df: 0.35, grip: 1.02, ind: 'turbo', gears: 6 },
+  mesa:       { drive: 'awd', bal: 0.57, cg: 0.70, wb: 3.2, track: 1.6, df: 0.05, grip: 0.90, ind: 'na',     gears: 6 },
+  marauder:   { drive: 'rwd', bal: 0.56, cg: 0.50, wb: 2.8, track: 1.55, df: 0.05, grip: 0.95, ind: 'na',    gears: 6 },
+  brawler:    { drive: 'rwd', bal: 0.58, cg: 0.50, wb: 3.0, track: 1.6, df: 0.02, grip: 0.92, ind: 'na',     gears: 6 },
+  kestrel:    { drive: 'rwd', bal: 0.50, cg: 0.40, wb: 2.6, track: 1.5, df: 0.25, grip: 1.02, ind: 'na',     gears: 6 },
+  zephyr:     { drive: 'awd', bal: 0.52, cg: 0.38, wb: 2.8, track: 1.55, df: 0.10, grip: 1.00, ind: 'ev',    gears: 1 },
+  vortex:     { drive: 'rwd', bal: 0.40, cg: 0.32, wb: 2.6, track: 1.6, df: 0.70, grip: 1.05, ind: 'na',     gears: 6 },
+  hopper:     { drive: 'fwd', bal: 0.62, cg: 0.45, wb: 1.9, track: 1.2, df: 0.00, grip: 0.90, ind: 'na',     gears: 5 },
+  trike:      { drive: 'fwd', bal: 0.60, cg: 0.30, wb: 1.2, track: 1.0, df: 0.00, grip: 0.85, ind: 'ev',    gears: 1 },
+  jackal:     { drive: 'rwd', bal: 0.42, cg: 0.40, wb: 2.2, track: 1.5, df: 0.10, grip: 0.85, ind: 'na',     gears: 6 },
+  courier:    { drive: 'rwd', bal: 0.60, cg: 0.75, wb: 3.4, track: 1.7, df: 0.00, grip: 0.85, ind: 'na',     gears: 5 },
+  trailhound: { drive: 'awd', bal: 0.54, cg: 0.60, wb: 2.7, track: 1.5, df: 0.02, grip: 0.95, ind: 'na',     gears: 6 },
+  belle:      { drive: 'rwd', bal: 0.55, cg: 0.55, wb: 3.0, track: 1.4, df: 0.00, grip: 0.80, ind: 'na',     gears: 4 },
+  ember:      { drive: 'rwd', bal: 0.55, cg: 0.48, wb: 2.8, track: 1.5, df: 0.00, grip: 0.85, ind: 'blower', gears: 4 },
+  sheriff:    { drive: 'rwd', bal: 0.56, cg: 0.50, wb: 2.8, track: 1.55, df: 0.08, grip: 0.95, ind: 'na',    gears: 5 },
+  titan:      { drive: 'awd', bal: 0.50, cg: 1.00, wb: 3.2, track: 2.2, df: 0.00, grip: 0.70, ind: 'na',     gears: 4 },
+  bulwark:    { drive: 'awd', bal: 0.50, cg: 0.80, wb: 3.0, track: 1.8, df: 0.00, grip: 0.85, ind: 'na',     gears: 4 },
+  sovereign:  { drive: 'rwd', bal: 0.56, cg: 0.55, wb: 3.8, track: 1.75, df: 0.02, grip: 0.90, ind: 'na',    gears: 5 },
+  halo:       { drive: 'rwd', bal: 0.50, cg: 0.30, wb: 2.5, track: 1.5, df: 0.30, grip: 1.00, ind: 'ev',     gears: 1 },
+  corona:     { drive: 'rwd', bal: 0.40, cg: 0.30, wb: 2.5, track: 1.7, df: 0.60, grip: 1.08, ind: 'na',     gears: 6 },
+};
+const PHYS_DEFAULT = { drive: 'rwd', bal: 0.52, cg: 0.45, wb: 2.5, track: 1.5, df: 0.10, grip: 1.0, ind: 'na', gears: 6 };
+
+// Derive physics constants from the 0..1 stats (and the chassis table above).
 export function physicsFor(vehicleId) {
   const v = VEHICLE_BY_ID[vehicleId] || VEHICLES[0];
   const s = v.stats;
+  const ph = { ...PHYS_DEFAULT, ...(VEHICLE_PHYS[v.id] || {}) };
+  const aLat = (21 + s.handling * 6) * 1.95;  // lateral accel budget (m/s^2)
+  const gears = Math.max(1, ph.gears | 0);
+  // fraction of top speed reached at redline in each gear: geometric spacing from 0.22 up to top gear
+  const ratios = gears > 1 ? Array.from({ length: gears }, (_, i) => Math.pow(0.22, (gears - 1 - i) / (gears - 1))) : [1];
   return {
     vmax: (34 + s.speed * 6) * 1.72,   // m/s  (~63-69 => 140-155 mph)
     accel: (15 + s.accel * 11) * 1.72,   // m/s^2 at standstill
-    maxTurn: (1.75 + s.handling * 0.85) * 1.08,  // rad/s at low speed
-    aLat: (21 + s.handling * 6) * 1.95,  // lateral accel budget (m/s^2)
+    maxTurn: (1.75 + s.handling * 0.85) * 1.08,  // rad/s at low speed (legacy; the chassis uses steerMax)
+    aLat,
     weight: 0.7 + s.weight * 0.9,
     radius: v.radius ?? (v.type === 'car' ? 1.55 : 1.45),
     offroad: s.offroad ?? 0.3,        // 0..1 tolerance of rough surfaces (optional stat)
+    // chassis
+    grip: aLat * 1.32 * ph.grip * GRIP_SCALE,      // peak tyre budget (m/s^2) at mu 1 before weather / temperature / downforce
+    drive: ph.drive, bal: ph.bal, cg: ph.cg, wb: ph.wb, track: ph.track, df: ph.df, ind: ph.ind,
+    a: ph.wb * (1 - ph.bal), b: ph.wb * ph.bal,   // CG to front / rear axle (m)
+    k2: 0.2 * ph.wb * ph.wb,          // yaw radius of gyration squared (m^2), per unit mass
+    steerMax: (v.type === "kart" ? 0.3 : 0.36) * (0.9 + 0.2 * s.handling),   // road-wheel angle at full lock (rad)
+    brakeF: 0.62,                     // front share of braking
+    gears, ratios,
   };
 }

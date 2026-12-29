@@ -18,6 +18,7 @@ function run(trackId, laps = 2, field, seed = 7) {
   }
   return { race, steps, resets, walls, hits, boosts };
 }
+let bad = 0, runs = 0; const laps = [];   // summary: every race must finish all 4 karts with no respawns; lap times must be sane
 for (const t0 of RACE_TRACKS.flatMap((t) => [t, { id: t.id + '~m' }])) {
   const t = t0;
   if (only && !t.id.startsWith(only)) continue;
@@ -27,7 +28,13 @@ for (const t0 of RACE_TRACKS.flatMap((t) => [t, { id: t.id + '~m' }])) {
     const r = run(t.id, 2, [sk, sk, sk, sk]);
     const k = r.race.karts[0];
     const best = k.lapTimes.length ? Math.min(...k.lapTimes) : NaN;
+    runs++; laps.push(best);
+    if (r.race.karts.some((x) => !x.finished) || r.resets > 0 || !(best > 15 && best < 150)) bad++;
     row.push(`sk${sk}: lap ${best.toFixed(1)}s fin=${r.race.karts.filter((x) => x.finished).length}/4 rs=${r.resets} wall=${r.walls} db=${r.boosts} jmp=${r.race.karts.reduce((a, x) => a + x.stats.jumps, 0)} flp=${r.race.karts.reduce((a, x) => a + x.stats.flips, 0)}`);
   }
   console.log(t.id.padEnd(8), (track.length | 0) + 'm', '|', row.join(' | '));
 }
+// summary line (exit code 1 if any race failed to finish, respawned, or had an insane lap time)
+const okLaps = laps.filter((x) => Number.isFinite(x));
+console.log(`sim: ${runs - bad}/${runs} races ok, lap range ${Math.min(...okLaps).toFixed(1)}-${Math.max(...okLaps).toFixed(1)}s`);
+process.exit(bad ? 1 : 0);

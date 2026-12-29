@@ -29,6 +29,7 @@ async function hashPassword(password, salt, iter = ITER) {
   const key = await crypto.subtle.importKey('raw', ENC.encode(password), 'PBKDF2', false, ['deriveBits']);
   return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256));
 }
+function cleanPadBinds(b) { const o = {}; if (b && typeof b === 'object') for (const [a, v] of Object.entries(b).slice(0, 40)) if (/^\w{1,24}$/.test(a) && Array.isArray(v)) o[a] = v.filter((c) => Number.isInteger(c) && c >= 0 && c <= 31).slice(0, 4); return o; }
 function cleanBinds(b) { const o = {}; if (b && typeof b === 'object') for (const [a, v] of Object.entries(b).slice(0, 40)) if (/^\w{1,24}$/.test(a) && Array.isArray(v)) o[a] = v.filter((c) => typeof c === 'string' && /^\w{1,20}$/.test(c)).slice(0, 4); return o; }
 function safeEqual(a, b) {
   if (a.length !== b.length) return false;
@@ -105,7 +106,7 @@ function sanitizeProfile(p = {}) {
   if (p.stats && typeof p.stats === 'object') for (const k of ['wins', 'podiums', 'driftBoosts', 'hits', 'distance']) out.stats[k] = num(p.stats[k], 0, 1e9, 0);
   if (p.settings && typeof p.settings === 'object') {
     const s = p.settings;
-    out.settings = { quality: ['low', 'medium', 'high'].includes(s.quality) ? s.quality : 'medium', master: num(s.master, 0, 1, 0.8), music: num(s.music, 0, 1, 0.45), sfx: num(s.sfx, 0, 1, 0.9), shake: num(s.shake, 0, 1, 1), laps: [3, 5].includes(+s.laps) ? +s.laps : 3, controls: s.controls === 'wheel' ? 'wheel' : 'buttons', onscreen: ['auto', 'on', 'off'].includes(s.onscreen) ? s.onscreen : 'auto', autoGas: !!s.autoGas, camera: [0, 1, 2, 3, 4, 5].includes(+s.camera) ? +s.camera : 0, manual: !!s.manual, binds: cleanBinds(s.binds) };
+    out.settings = { quality: ['low', 'medium', 'high'].includes(s.quality) ? s.quality : 'medium', master: num(s.master, 0, 1, 0.8), music: num(s.music, 0, 1, 0.45), sfx: num(s.sfx, 0, 1, 0.9), shake: num(s.shake, 0, 1, 1), laps: [3, 5].includes(+s.laps) ? +s.laps : 3, controls: s.controls === 'wheel' ? 'wheel' : 'buttons', onscreen: ['auto', 'on', 'off'].includes(s.onscreen) ? s.onscreen : 'auto', autoGas: !!s.autoGas, camera: [0, 1, 2, 3, 4, 5].includes(+s.camera) ? +s.camera : 0, manual: !!s.manual, binds: cleanBinds(s.binds), padBinds: cleanPadBinds(s.padBinds) };
   }
   return out;
 }
