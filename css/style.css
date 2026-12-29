@@ -822,3 +822,52 @@ body.using-pad #touch,body.using-pad #combat-touch{display:none!important}
 .nk.fn{font-size:13px;max-width:none;flex:1.3 1 0}
 .nk.wide{flex:2.4 1 0}
 .pk-hint{font-size:12px;color:rgba(255,255,255,.6);text-align:center}
+
+/* v18 garage list fix: children of the body must not shrink (they were squashed to two rows) */
+.gbody>*{flex:none}
+.gbody .vlist{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
+.gtabs.vfam{flex-wrap:nowrap}
+
+/* v18 main menu: scrollable body, footer never overlaps, all five mode tiles on one row */
+.menu4{display:flex;flex-direction:column}
+.menu4 .m4{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;padding:4px 6px 10px 4px}
+.menu4 .m4-main,.menu4 .m4-side{flex:none}
+.menu4 .m-foot{flex:none;padding-top:8px;position:relative;z-index:2}
+.m4-modes{grid-template-columns:repeat(5,1fr);gap:8px}
+.m4-modes .md{min-height:76px;padding:6px 2px}.m4-modes .md b{font-size:11px}
+@media (max-width:900px){.m4-modes{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (max-height:480px){.menu4 .m-top{margin-bottom:6px}.menu4 .m-foot .btn{padding:6px 10px}.m4-modes{padding-top:20px}}
+@media (max-height:480px) and (orientation:landscape){
+  .menu4 .m4{flex-direction:row;gap:12px;align-items:flex-start}
+  .menu4 .m4-main{width:62%;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .menu4 .m4-main .play,.menu4 .m4-main .m4-modes{grid-column:1/-1}
+  .menu4 .play{min-height:58px}.menu4 .play b{font-size:24px}
+  .menu4 .mi{min-height:44px}.menu4 .mi b{font-size:16px}
+  .menu4 .m4-side{width:36%;margin:0;flex-direction:column;align-self:flex-start}
+  .menu4 .m4-side .sd{flex:none;min-height:46px;padding:6px 10px}.menu4 .m4-side .sd small{display:none}
+  .menu4 .m4-modes{margin-left:0;width:100%;padding-top:16px}.menu4 .m4-modes .md{min-height:46px}
+}
+@media (max-height:480px) and (orientation:landscape){
+  .menu4 .m4-side{display:flex!important}
+  .menu4 .m-top{margin-bottom:2px}.menu4 .m-top .logo{transform:scale(.8);transform-origin:left center}
+  .menu4 .play{min-height:50px}.menu4 .play b{font-size:22px}
+  .menu4 .mi{min-height:40px}
+  .menu4 .m4-modes{margin:2px 0 0 10px;width:calc(100% - 20px);padding-top:14px}.menu4 .m4-modes .md{min-height:40px}.menu4 .m4-modes .md b{font-size:10px}
+  .menu4 .m-foot{padding-top:4px}
+}
+@media (max-height:480px) and (orientation:landscape){
+  .garage{flex-direction:row!important;gap:10px;padding-top:8px}
+  .garage .side{width:52vw!important;max-height:100%}
+  .garage .stage{order:0!important;height:auto!important;min-height:0!important;flex:1!important}
+  .garage .top h2{font-size:20px}.garage .top .dim{display:none}
+  .garage .field{display:none}
+  .gbody .vlist{grid-template-columns:repeat(3,1fr)}
+  .vname h1{font-size:30px}
+  .dk-pill{opacity:.8}
+}
+@media (max-height:480px) and (orientation:landscape){
+  .garage .side{overflow-y:auto}
+  .garage .gbody{flex:none!important;min-height:auto;overflow:visible}
+  .garage .gtabs{flex-wrap:nowrap}
+  .garage .gbar{position:sticky;bottom:0}
+}
