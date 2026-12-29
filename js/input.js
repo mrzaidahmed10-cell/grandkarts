@@ -329,7 +329,7 @@ export class Input {
       if (g) g.style.setProperty('--p', this.gasV.toFixed(2)); if (b) b.style.setProperty('--p', this.brakeV.toFixed(2));
     }
 
-    s.steer = Math.sign(steer) * Math.pow(Math.min(1, Math.abs(steer)), 1.35); s.throttle = thr; s.brake = brk; s.drift = !!drift; s.item = !!item; s.look = !!look; s.jump = !!jump; s.gearUp = !!gUp; s.gearDn = !!gDn; s.manual = !!this.manual;
+    { const st = store.profile?.settings || {}, dz = st.steerDead ?? 0.08, a = Math.abs(steer), v = a < dz ? 0 : (a - dz) / (1 - dz); s.steer = Math.sign(steer) * Math.min(1, Math.pow(v, 1.6) * (st.steerSens ?? 0.8) * 1.25); } s.throttle = thr; s.brake = brk; s.drift = !!drift; s.item = !!item; s.look = !!look; s.jump = !!jump; s.gearUp = !!gUp; s.gearDn = !!gDn; s.manual = !!this.manual;
     s.fire = !!(fire || this.touch.fire); s.zoom = !!(zoom || this.touch.zoom); s.wpnNext = !!(wNext || (this.touch.wnext)); s.wpnPrev = !!wPrev; s.wpnSlot = wSlot;
     s.reset = !!this.resetFlag; this.resetFlag = false;
     return s;

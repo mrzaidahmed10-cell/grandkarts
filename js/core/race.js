@@ -81,7 +81,8 @@ export function chassis(s, P, c, dt) {
   const pF = axlePeak(G, fF, xT), pR = axlePeak(G, fR, xT);
   out.pF = pF; out.pR = pR; out.fF = fF; out.fR = fR; out.xT = xT;   // axle load split and side transfer (for tests / telemetry)
   // speed-sensitive steering: the road-wheel angle shrinks with speed, so full lock at 60 m/s does not snap the car
-  const delta = c.steer * P.steerMax * (1 - 0.45 * clamp(Math.abs(u) / P.vmax, 0, 1)), cd = Math.cos(delta), sd = Math.sin(delta);
+  const dGrip = Math.atan(P.wb * P.grip * (c.mu ?? 1) * 1.0 / Math.max(u * u, 1)) * 1.4;   // road-wheel angle that asks for about the tyre limit at this speed (+ some slide margin)
+  const delta = c.steer * Math.min(P.steerMax, dGrip), cd = Math.cos(delta), sd = Math.sin(delta);
   let drive = c.drive, scW = 0;
   if (c.sc) {   // stability control: pull the yaw rate back toward what the steering asks for, within grip
     const lim = G / Math.max(Math.abs(u), 5);
@@ -497,7 +498,7 @@ export class Race {
     }
     if (k.hopT > 0 && k.driftState !== 1) k.hopT = Math.max(0, k.hopT - dt);
     // --- steering input: speed-sensitive rate; steering assist trims lock while the rear is sliding
-    const sRate = (Math.abs(steerIn) < Math.abs(k.steer) ? 1.5 : 1) * (10.5 - 2.5 * Math.min(spr, 1));
+    const sRate = (Math.abs(steerIn) < Math.abs(k.steer) ? 1.5 : 1) * (9.5 - 4.5 * Math.min(spr, 1));
     k.steer += (steerIn - k.steer) * damp(sRate, dt);
     let steerCmd = k.steer;
     if (A.steer) steerCmd *= clamp(1 - 0.5 * Math.max(0, Math.abs(k.alphaR) - 0.08) / 0.12, 0.45, 1);

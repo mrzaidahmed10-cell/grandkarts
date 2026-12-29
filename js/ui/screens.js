@@ -414,6 +414,8 @@ export const screens = {
       <div class="panel pad" style="max-width:640px;width:100%">
         <div class="srow"><div><b>Graphics quality</b><div class="tiny dim">Lower if the game stutters.</div></div><div class="opts" id="q">${['low', 'medium', 'high'].map((q) => `<button class="opt ${s.quality === q ? 'on' : ''}" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
         ${[['master', 'Master volume'], ['music', 'Music'], ['sfx', 'Sound effects']].map(([k, l]) => `<div class="srow"><b>${l}</b><input type="range" min="0" max="1" step="0.05" value="${s[k]}" data-vol="${k}" aria-label="${l}"></div>`).join('')}
+        <div class="srow"><b>Steering sensitivity</b><input type="range" min="0.4" max="1.4" step="0.05" value="${s.steerSens ?? 0.8}" data-ssens aria-label="Steering sensitivity"></div>
+        <div class="srow"><b>Stick deadzone</b><input type="range" min="0" max="0.3" step="0.01" value="${s.steerDead ?? 0.08}" data-sdead aria-label="Stick deadzone"></div>
         <div class="srow"><b>Camera shake</b><input type="range" min="0" max="1" step="0.1" value="${s.shake}" data-shake aria-label="Camera shake"></div>
         <div class="srow"><div><b>Steering style</b><div class="tiny dim">Buttons = arrow pads. Wheel = drag a steering wheel (touch or mouse). Both come with gas and brake pedals.</div></div><div class="opts" id="cs">${[['buttons', 'Buttons'], ['wheel', 'Wheel']].map(([v, l]) => `<button class="opt ${s.controls === v ? 'on' : ''}" data-cs="${v}">${l}</button>`).join('')}</div></div>
         <div class="srow"><div><b>On-screen controls</b><div class="tiny dim">Wheel, pedals and buttons on the screen. Auto shows them on touch devices only.</div></div><div class="opts" id="os">${[['auto', 'Auto'], ['on', 'Always'], ['off', 'Off']].map(([v, l]) => `<button class="opt ${s.onscreen === v ? 'on' : ''}" data-os="${v}">${l}</button>`).join('')}</div></div>
@@ -446,6 +448,8 @@ export const screens = {
     });
     el.addEventListener('input', (e) => {
       const v = e.target.dataset.vol; if (v) { store.updateSettings({ [v]: +e.target.value }); this.audio.setVolumes({ [v]: +e.target.value }); }
+      if ('ssens' in e.target.dataset) store.updateSettings({ steerSens: +e.target.value });
+      if ('sdead' in e.target.dataset) store.updateSettings({ steerDead: +e.target.value });
       if ('shake' in e.target.dataset) store.updateSettings({ shake: +e.target.value });
     });
     el.addEventListener('change', (e) => { if (e.target.dataset.vol === 'sfx') this.audio.sfx('ui-ok'); });

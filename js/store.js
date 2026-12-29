@@ -3,7 +3,7 @@ import { api } from './api.js';
 import { clamp } from './core/util.js';
 import { cleanLook } from './core/customize.js';
 
-export const DEFAULT_SETTINGS = { quality: 'medium', master: 0.8, music: 0.3, sfx: 0.9, shake: 0.6, laps: 3, controls: 'buttons', onscreen: 'auto', autoGas: false, camera: 0, manual: false, binds: {} };
+export const DEFAULT_SETTINGS = { quality: 'medium', master: 0.8, music: 0.3, sfx: 0.9, shake: 0.6, steerSens: 0.8, steerDead: 0.08, laps: 3, controls: 'buttons', onscreen: 'auto', autoGas: false, camera: 0, manual: false, binds: {} };
 export const defaultProfile = () => ({
   name: 'Driver', vehicle: 'comet', color: 'crimson', stripe: 'dual',
   rating: 0.4, racesPlayed: 0, onboarded: false, tutorialDone: false, placementDone: false, difficulty: 'auto',
