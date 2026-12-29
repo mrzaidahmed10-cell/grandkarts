@@ -4,6 +4,27 @@ import { mergeGeometries, mergeVertices, toCreasedNormals } from '../../vendor/B
 
 export { THREE, mergeGeometries, mergeVertices, toCreasedNormals };
 
+// ---------------------------------------------------------------- procedural detail tiers
+// Low = plain materials (no normal/roughness maps, no reflectors, no SSS, no macro variation).
+// Medium = baked normal + roughness maps at 256 px, env reflections.
+// High = everything: 512 px maps, macro variation, planar reflections, SSS, clearcoat orange peel, shader AO.
+let detailQuality = 'high';
+// Called by buildWorld and by the quality setting; vehicles read it through detailFlags() without an argument.
+export function setDetailQuality(q) { detailQuality = q === 'low' || q === 'medium' ? q : 'high'; }
+export function detailFlags(q = detailQuality) {
+  const high = q !== 'low' && q !== 'medium';
+  return {
+    normal: q !== 'low',
+    rough: q !== 'low',
+    macro: high,
+    reflect: high,
+    sss: high,
+    clearcoatDetail: high,
+    ao: high,
+    texSize: high ? 512 : 256,
+  };
+}
+
 // ---------------------------------------------------------------- noise
 function hash2(ix, iy) {
   let h = (ix * 374761393 + iy * 668265263) | 0;

@@ -871,3 +871,8 @@ body.using-pad #touch,body.using-pad #combat-touch{display:none!important}
   .garage .gtabs{flex-wrap:nowrap}
   .garage .gbar{position:sticky;bottom:0}
 }
+
+/* Settings > Graphics: option rows wrap on narrow screens instead of overflowing the panel */
+#gfxpanel .srow{flex-wrap:wrap;gap:8px}
+#gfxpanel .opts{flex-wrap:wrap;justify-content:flex-end}
+#gfxpanel .opt{min-width:56px}

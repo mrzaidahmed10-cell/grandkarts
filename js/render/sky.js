@@ -15,6 +15,7 @@ precision highp float;
 varying vec3 vDir;
 uniform vec3 uTop, uMid, uHorizon, uGround, uSunDir, uSunColor, uMoonDir;
 uniform float uTime, uCloud, uStars, uAurora, uSunSize, uMoon, uHaze;
+uniform float uSunPeak;   // HDR radiance of the sun disc (linear, >> 1): blooms and lights reflections
 uniform vec3 uCloudLit, uCloudDark;
 
 float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
@@ -64,8 +65,9 @@ void main(){
   // sun
   float sd = max(dot(d, uSunDir), 0.0);
   float disc = smoothstep(uSunSize, uSunSize * 0.82, 1.0 - sd);
-  col += uSunColor * (pow(sd, 900.0) * 2.2 + pow(sd, 80.0) * 0.12 + pow(sd, 10.0) * 0.04);
-  col = mix(col, uSunColor * 1.9, disc * step(0.0, uSunSize));
+  // HDR: the disc is ~uSunPeak times brighter than white, the corona falls off smoothly into the haze
+  col += uSunColor * (pow(sd, 900.0) * uSunPeak * 0.12 + pow(sd, 80.0) * 0.12 + pow(sd, 10.0) * 0.04);
+  col = mix(col, uSunColor * uSunPeak, disc * step(0.0, uSunSize));
   // moon
   if (uMoon > 0.0){
     float md = dot(d, uMoonDir);
@@ -113,15 +115,20 @@ export const TOD_SKY = {
   dusk: { top: '#2b2a6e', mid: '#a0508a', horizon: '#ff9a5a', sunDir: [0.55, 0.07, 0.6], sunColor: '#ff8a50', stars: 0.15, moon: 0, cloudLit: '#ffb08a', cloudDark: '#4a2a5a' },
   night: { top: '#01030f', mid: '#091034', horizon: '#1b2650', ground: '#05070f', sunDir: [0, -0.5, 1], sunColor: '#000000', stars: 1, moon: 1, moonDir: [-0.4, 0.5, 0.6], cloud: 0.25, cloudLit: '#4a5a9a', cloudDark: '#0a1030' },
 };
+// Sun-disc radiance (HDR, linear) per time of day. Night/moonlit skies use the moon instead (uMoon).
+const SUN_PEAK = { noon: 26, dusk: 9, night: 0, default: 22 };
+
 export function createSky(theme, tod) {
   const T = { ...(SKY_THEMES[theme] || SKY_THEMES.desert), ...(TOD_SKY[tod] || {}) };
   const v3 = (a) => new THREE.Vector3(...a).normalize();
+  const peak = SUN_PEAK[tod] ?? (T.moon ? 0 : SUN_PEAK.default);
   const mat = new THREE.ShaderMaterial({
     vertexShader: vert, fragmentShader: frag, side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       uTop: { value: new THREE.Color(T.top) }, uMid: { value: new THREE.Color(T.mid) }, uHorizon: { value: new THREE.Color(T.horizon) }, uGround: { value: new THREE.Color(T.ground) },
       uSunDir: { value: v3(T.sunDir) }, uSunColor: { value: new THREE.Color(T.sunColor) }, uMoonDir: { value: v3(T.moonDir || [0, 1, 0]) },
-      uTime: { value: 0 }, uCloud: { value: T.cloud }, uStars: { value: T.stars }, uAurora: { value: T.aurora }, uSunSize: { value: T.sunSize }, uMoon: { value: T.moon }, uHaze: { value: T.haze },
+      uTime: { value: 0 }, uCloud: { value: T.cloud }, uStars: { value: T.stars }, uAurora: { value: T.aurora }, uSunSize: { value: T.sunSize * 2.5 }, uMoon: { value: T.moon }, uHaze: { value: T.haze },
+      uSunPeak: { value: peak },
       uCloudLit: { value: new THREE.Color(T.cloudLit) }, uCloudDark: { value: new THREE.Color(T.cloudDark) },
     },
   });
@@ -129,9 +136,33 @@ export function createSky(theme, tod) {
   mesh.scale.setScalar(1500);
   mesh.frustumCulled = false;
   mesh.renderOrder = -10;
+  const u = mat.uniforms;
   return {
-    mesh, params: T,
+    mesh, params: T, material: mat,
     sunDir: v3(T.sunDir),
-    update(camPos, t) { mesh.position.copy(camPos); mat.uniforms.uTime.value = t; },
+    update(camPos, t) { mesh.position.copy(camPos); u.uTime.value = t; },
+    /** Point the sun disc (and, for moonlit themes, the moon disc) at the directional light so the
+     *  visible sun, the cast shadows and the reflected HDR environment all agree. */
+    setSunDir(dir, color) {
+      const d = dir.clone().normalize();
+      if (T.moon) u.uMoonDir.value.copy(d); else u.uSunDir.value.copy(d);
+      if (color && !T.moon) u.uSunColor.value.set(color.r, color.g, color.b);
+    },
   };
+}
+
+/**
+ * Build the reflection / image-based-lighting environment from the same HDR sky the player sees.
+ * Runs once per scene (not per frame). The sun is an HDR disc, so mirror-like surfaces get a real
+ * highlight. Returns a PMREM texture the caller owns (dispose it when the scene is cleared).
+ */
+export function buildSkyEnv(renderer, sky) {
+  const pm = new THREE.PMREMGenerator(renderer);
+  const env = new THREE.Scene();
+  const m = new THREE.Mesh(sky.mesh.geometry, sky.material);
+  m.scale.setScalar(50);
+  env.add(m);
+  const tex = pm.fromScene(env, 0.02, 0.1, 200).texture;
+  pm.dispose();
+  return tex;
 }

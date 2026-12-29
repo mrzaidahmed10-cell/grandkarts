@@ -427,6 +427,16 @@ export const screens = {
         <div class="srow"><div><b>Test drive</b><div class="tiny dim">Replay the tutorial.</div></div><button class="btn sm" data-act="tut">Replay</button></div>
         <div class="srow"><div><b>Account</b><div class="tiny dim">${store.signedIn ? 'Signed in as @' + esc(store.user) + ' — progress syncs online.' : 'Guest — progress stays on this device.'}</div></div><button class="btn sm" data-act="acct">${store.signedIn ? 'Sign out' : 'Create account'}</button></div>
       </div>
+      <div class="sect" style="margin-top:18px">Graphics</div>
+      <div class="panel pad" style="max-width:640px;width:100%" id="gfxpanel">
+        <div class="tiny dim" style="margin-bottom:6px">Auto follows the quality tier: High turns on everything; Medium keeps fog, light shafts and the grade, and skips AO, bloom and motion blur.</div>
+        <div class="srow"><div><b>Ambient occlusion</b><div class="tiny dim">Contact shadows under the kart and along walls (half-resolution GTAO). High only by default.</div></div><div class="opts" data-gfx-row="ao">${[['auto', 'Auto'], ['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button class="opt ${(s.ao ?? 'auto') === v ? 'on' : ''}" data-gfx="ao" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <div class="srow"><div><b>Volumetric light and fog</b><div class="tiny dim">Height fog that takes the sun's colour, plus light shafts through gaps when the sun is in view.</div></div><div class="opts" data-gfx-row="volumetric">${[['auto', 'Auto'], ['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button class="opt ${(s.volumetric ?? 'auto') === v ? 'on' : ''}" data-gfx="volumetric" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <div class="srow"><div><b>Shadow quality</b><div class="tiny dim">Shadow map size and reach around the kart. Auto: High on the High tier, Medium otherwise.</div></div><div class="opts" data-gfx-row="shadows">${[['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']].map(([v, l]) => `<button class="opt ${(s.shadows ?? 'auto') === v ? 'on' : ''}" data-gfx="shadows" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <div class="srow"><div><b>Motion blur</b><div class="tiny dim">Camera motion blur on the scenery (High only) and the speed blur.</div></div><div class="opts" data-gfx-row="motionBlur">${[[true, 'On'], [false, 'Off']].map(([v, l]) => `<button class="opt ${(s.motionBlur !== false) === v ? 'on' : ''}" data-gfx="motionBlur" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <div class="srow"><div><b>Reflections</b><div class="tiny dim">Sky-lit reflections on paint, glass and the road.</div></div><div class="opts" data-gfx-row="reflections">${[[true, 'On'], [false, 'Off']].map(([v, l]) => `<button class="opt ${(s.reflections !== false) === v ? 'on' : ''}" data-gfx="reflections" data-v="${v}">${l}</button>`).join('')}</div></div>
+        <div class="srow"><div><b>Sun glare</b><div class="tiny dim">Bloom halo when you drive towards the sun.</div></div><div class="opts" data-gfx-row="glare">${[[true, 'On'], [false, 'Off']].map(([v, l]) => `<button class="opt ${(s.glare !== false) === v ? 'on' : ''}" data-gfx="glare" data-v="${v}">${l}</button>`).join('')}</div></div>
+      </div>
       <div class="sect" style="margin-top:18px">Controls</div>
       <div class="panel pad" style="max-width:640px;width:100%" id="kbpanel">
         <h3 style="margin-bottom:4px">Key binds</h3>
@@ -441,6 +451,12 @@ export const screens = {
         <div class="row" style="justify-content:space-between;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap"><span id="padnote" class="tiny" role="status" aria-live="polite" style="color:#ffd568;min-height:16px"></span><button class="btn sm ghost" data-pad-all>Reset controller to default</button></div>
       </div></div>`);
     el.addEventListener('click', (e) => {
+      const gf = e.target.closest('[data-gfx]');
+      if (gf) {
+        const key = gf.dataset.gfx, raw = gf.dataset.v; const v = raw === 'true' ? true : raw === 'false' ? false : raw;
+        store.updateSettings({ [key]: v }); this.game.applyQuality();
+        $$(`[data-gfx-row="${key}"] .opt`, el).forEach((b) => b.classList.toggle('on', b === gf)); this.audio.sfx('ui'); return;
+      }
       const q = e.target.closest('[data-q]'); if (q) { store.updateSettings({ quality: q.dataset.q }); this.game.applyQuality(); $$('#q .opt', el).forEach((b) => b.classList.toggle('on', b === q)); this.audio.sfx('ui'); }
       const sel = (att, key, conv) => { const b = e.target.closest('[' + att + ']'); if (!b) return false; const v = b.getAttribute(att); store.updateSettings({ [key]: conv(v) }); $$('[' + att + ']', el).forEach((x) => x.classList.toggle('on', x === b)); this.audio.sfx('ui'); return true; };
       if (sel('data-cs', 'controls', (v) => v) || sel('data-os', 'onscreen', (v) => v) || sel('data-ag', 'autoGas', (v) => v === 'true') || sel('data-mt', 'manual', (v) => { this.applyControls(); return v === 'true'; }) || sel('data-cm', 'camera', (v) => +v)) return;

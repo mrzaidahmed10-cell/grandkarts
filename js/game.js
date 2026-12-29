@@ -4,11 +4,13 @@ import * as THREE from 'three';
 import { makeTurret, updateTurret, ShotFx } from './render/weapons.js';
 import { WEAPONS, MAX_HP } from './core/combat.js';
 import { buildWorld } from './render/world.js';
-import { createVehicle, animateVehicle } from './render/vehicles.js';
+import { createVehicle, animateVehicle, setVehicleLod } from './render/vehicles.js';
 import { Effects } from './render/fx.js';
+import { VolumeLights } from './render/lights.js';
 import { Post } from './render/post.js';
+import { buildSkyEnv } from './render/sky.js';
 import { Weather } from './render/weather.js';
-import { glowTex, canvasTex, blobTex } from './render/gfx.js';
+import { glowTex, canvasTex, blobTex, setDetailQuality } from './render/gfx.js'; // detail tier (procedural materials, reflections, SSS)
 import { Race, COUNTDOWN, ITEM_INFO, JUMP } from './core/race.js';
 import { getTrack } from './core/tracks.js';
 import { PAINT_BY_ID, VEHICLES } from './core/vehicles.js';
@@ -16,15 +18,51 @@ import { clamp, damp, lerp, wrapPi, smoothstep } from './core/util.js';
 
 const DT = 1 / 60;
 const PI = Math.PI;
+// Colour grade per track (keys: track id, arena look, or theme). Partial objects: unspecified keys use Post's defaults.
+// shadow/high = split-tone colours (cool shadows / warm highlights, or per-look), shaft = light-shaft strength,
+// fogDen/fogFall = exponential height fog, halo = halation around bright lights, grain = film grain.
 const POST_LOOK = {
-  stadium: { bloom: 0.3, threshold: 1.1, vig: 0.3, sat: 1.1, con: 1.07, tint: [1.02, 1, 0.98] },
-  desert: { bloom: 0.34, threshold: 1.25, vig: 0.3, sat: 1.12, con: 1.06, tint: [1.04, 1, 0.94] },
-  winter: { bloom: 0.28, threshold: 1.55, vig: 0.26, sat: 1.05, con: 1.05, tint: [0.98, 1, 1.04] },
-  beach: { bloom: 0.32, threshold: 1.25, vig: 0.28, sat: 1.14, con: 1.06, tint: [1.02, 1.01, 0.98] },
-  forest: { bloom: 0.3, threshold: 1.1, vig: 0.34, sat: 1.12, con: 1.08, tint: [1, 1.02, 0.96] },
-  town: { bloom: 0.3, threshold: 1.05, vig: 0.3, sat: 1.1, con: 1.07, tint: [1, 1, 0.97] },
-  city: { bloom: 0.55, threshold: 0.9, vig: 0.36, sat: 1.15, con: 1.1, tint: [0.98, 0.98, 1.05] },
+  apex: { bloom: 0.3, threshold: 1.1, vig: 0.28, sat: 1.1, con: 1.07, tint: [1.01, 1, 0.98], gain: [1.02, 1, 0.97], lift: [0.004, 0.004, 0.008], shadow: [0.9, 0.98, 1.08], high: [1.06, 1, 0.9], split: 0.55, fogDen: 0.00055, shaft: 0.2 },
+  dune: { bloom: 0.34, threshold: 1.25, vig: 0.3, sat: 1.14, con: 1.08, tint: [1.02, 1, 0.97], gain: [1.05, 1, 0.92], shadow: [0.84, 1, 1.06], high: [1.1, 0.97, 0.82], split: 0.8, fogDen: 0.0009, shaft: 0.26 },
+  frost: { bloom: 0.26, threshold: 1.4, vig: 0.26, sat: 0.92, con: 1.06, gamma: 1.02, lift: [0, 0.004, 0.012], gain: [0.98, 1, 1.03], shadow: [0.82, 0.95, 1.12], high: [0.98, 1, 1.06], split: 0.7, fogDen: 0.0014, fogFall: 0.06, shaft: 0.22, grain: 0.028 },
+  cove: { bloom: 0.32, threshold: 1.25, vig: 0.28, sat: 1.14, con: 1.06, tint: [1.02, 1.01, 0.98], gain: [1.02, 1.01, 0.95], shadow: [0.92, 1, 1.06], high: [1.06, 1.01, 0.92], split: 0.6, fogDen: 0.0008, shaft: 0.22 },
+  redwood: { bloom: 0.3, threshold: 1.1, vig: 0.36, sat: 1.06, con: 1.09, tint: [1, 1.01, 0.96], gamma: 1.03, shadow: [0.88, 1.02, 0.9], high: [1.06, 1, 0.86], split: 0.75, fogDen: 0.0017, fogFall: 0.03, shaft: 0.32, halo: 0.4 },
+  ridge: { bloom: 0.3, threshold: 1.1, vig: 0.34, sat: 1.04, con: 1.08, shadow: [0.9, 0.98, 1.06], high: [1.04, 1, 0.92], split: 0.7, fogDen: 0.0015, fogFall: 0.03, shaft: 0.26 },
+  canyon: { bloom: 0.32, threshold: 1.2, vig: 0.36, sat: 1.12, con: 1.12, gain: [1.07, 0.98, 0.9], shadow: [0.86, 0.98, 1.06], high: [1.1, 0.96, 0.8], split: 0.85, fogDen: 0.0011, shaft: 0.3 },
+  iowacity: { bloom: 0.3, threshold: 1.05, vig: 0.3, sat: 1.06, con: 1.07, tint: [1, 1, 0.97], shadow: [0.96, 0.98, 1.04], high: [1.04, 1, 0.94], split: 0.5, fogDen: 0.0009, shaft: 0.16 },
+  neon: { bloom: 0.5, threshold: 0.95, vig: 0.38, sat: 1.18, con: 1.1, lift: [0.004, 0, 0.008], shadow: [0.8, 1, 1.14], high: [1.12, 0.88, 1.1], split: 0.9, grain: 0.04, halo: 0.5, fogDen: 0.0007, fogFall: 0.04, scatter: 0.12, shaft: 0.035 },
+  // combat arenas (track.look)
+  crater: { bloom: 0.36, threshold: 1.15, sat: 1.1, shadow: [0.9, 0.98, 1.04], high: [1.08, 0.98, 0.88], split: 0.7, fogDen: 0.001, shaft: 0.22 },
+  foundry: { bloom: 0.6, threshold: 0.9, vig: 0.4, sat: 1.1, con: 1.12, shadow: [0.9, 0.96, 1.1], high: [1.12, 0.92, 0.8], split: 0.9, halo: 0.8, fogDen: 0.0012, shaft: 0.08 },
+  colosseum: { bloom: 0.3, threshold: 1.2, vig: 0.3, sat: 1.12, gain: [1.04, 1, 0.94], shadow: [0.9, 0.98, 1.04], high: [1.08, 1, 0.9], split: 0.6, fogDen: 0.0008, shaft: 0.24 },
+  junkyard: { bloom: 0.26, threshold: 1.2, vig: 0.38, sat: 0.9, con: 1.1, gain: [1.05, 0.98, 0.92], shadow: [0.9, 0.94, 0.98], high: [1.08, 0.98, 0.86], split: 0.7, grain: 0.05, fogDen: 0.0013, shaft: 0.14 },
+  orbital: { bloom: 0.5, threshold: 0.95, vig: 0.4, sat: 1.04, shadow: [0.86, 0.94, 1.1], high: [1, 1, 1.04], split: 0.6, halo: 0.6, fogDen: 0, shaft: 0 },
+  frozenlake: { bloom: 0.3, threshold: 1.35, sat: 0.94, shadow: [0.84, 0.96, 1.12], high: [0.98, 1, 1.06], split: 0.7, fogDen: 0.0012, shaft: 0.2 },
+  pirate: { bloom: 0.32, threshold: 1.25, sat: 1.14, shadow: [0.92, 1, 1.06], high: [1.06, 1, 0.92], split: 0.6, fogDen: 0.0008, shaft: 0.22 },
+  reactor: { bloom: 0.5, threshold: 0.95, vig: 0.42, sat: 1.06, con: 1.1, shadow: [0.9, 0.9, 1], high: [1.14, 0.9, 0.7], split: 0.85, halo: 0.7, fogDen: 0.0015, fogFall: 0.035, shaft: 0.1 },
+  skyport: { bloom: 0.3, threshold: 1.05, vig: 0.3, sat: 1.08, shadow: [0.96, 0.98, 1.04], high: [1.04, 1, 0.94], split: 0.5, fogDen: 0.0009, shaft: 0.16 },
 };
+// theme aliases (tracks without their own entry, and the training ground)
+Object.assign(POST_LOOK, { stadium: POST_LOOK.apex, desert: POST_LOOK.dune, winter: POST_LOOK.frost, beach: POST_LOOK.cove, forest: POST_LOOK.redwood, city: POST_LOOK.neon, town: POST_LOOK.iowacity });
+export function postLookFor(track) {
+  return POST_LOOK[track?.id] || POST_LOOK[track?.look] || POST_LOOK[track?.theme] || POST_LOOK.apex;
+}
+// weather: fog = height-fog density multiplier, shaft = light-shaft multiplier
+const WEATHER_FX = { clear: { fog: 1, shaft: 1 }, rain: { fog: 1.6, shaft: 0.8 }, storm: { fog: 2.2, shaft: 0.35 }, snow: { fog: 1.8, shaft: 1.0 }, fog: { fog: 3.2, shaft: 1.6 } };
+// Settings > Graphics -> concrete settings. 'auto' follows the quality tier; shadow map size and frustum half-width (m).
+const SHADOW_RES = { low: [1024, 48], medium: [2048, 40], high: [4096, 34] };
+export function resolveGfx(s = {}, q = 'medium') {
+  const hi = q === 'high', off = q === 'low';
+  const tri = (v, auto) => (v === 'on' ? !off : v === 'off' ? false : auto);
+  const sh = SHADOW_RES[s.shadows] ? s.shadows : (hi ? 'high' : 'medium');
+  return {
+    ao: tri(s.ao, hi),                              // GTAO: High by default, optional on Medium
+    volumetric: tri(s.volumetric, !off),            // fog + light shafts: High and Medium by default
+    motionBlur: hi && s.motionBlur !== false,        // per-pixel camera motion blur: High only
+    shadowRes: SHADOW_RES[sh][0], shadowR: SHADOW_RES[sh][1],
+  };
+}
+const _ZAX = new THREE.Vector3(0, 0, 1), _YAX = new THREE.Vector3(0, 1, 0), _sR = new THREE.Vector3(), _sU = new THREE.Vector3(), _sT = new THREE.Vector3();
 export const WEATHER_GRIP = { clear: 1, rain: 0.8, storm: 0.68, snow: 0.74, fog: 0.96 };
 export function pickWeather(want, theme, seed = 1) {
   if (want && want !== 'auto') return want;
@@ -78,13 +116,56 @@ export class Game {
 
   applyQuality() {
     const q = this.settings.quality;
+    setDetailQuality(q); // PROC-DETAIL: keeps garage/vehicle materials on the same tier as the world
     const dpr = window.devicePixelRatio || 1;
     this.renderer.setPixelRatio(q === 'low' ? 1 : q === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2));
     this.renderer.shadowMap.enabled = q !== 'low';
-    this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.basePR = this.renderer.getPixelRatio(); this.dynPR = this.basePR; this.ftAvg = 16.7; this.dynCool = 90;
+    this.gfx = resolveGfx(this.settings, q); this._gfxKey = this.gfxKey();
     this.post?.setQuality(q);
+    this.post?.configure({ ao: this.gfx.ao, volumetric: this.gfx.volumetric, motionBlur: this.gfx.motionBlur });
+    this.applyShadows();
     this.resize();
+  }
+  gfxKey() { const s = this.settings; return [s.quality, s.ao, s.volumetric, s.shadows, s.motionBlur, s.reflections].join('|'); }
+  // The settings are a live view of the profile, which can finish loading after the Game is constructed:
+  // re-apply quality and Graphics settings whenever they differ from what the renderer was set up with.
+  refreshGraphics() { if (this.gfxKey() !== this._gfxKey) this.applyQuality(); }
+  // Shadow map size / frustum / filtering for the current quality + Settings > Graphics > Shadow quality.
+  applyShadows() {
+    const q = this.settings.quality, g = this.gfx || resolveGfx(this.settings, q);
+    this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    const sun = this.world?.sun; if (!sun) return;
+    sun.castShadow = q !== 'low';
+    const sh = sun.shadow;
+    if (sh.mapSize.x !== g.shadowRes) { sh.map?.dispose(); sh.map = null; sh.mapSize.set(g.shadowRes, g.shadowRes); }
+    const R = g.shadowR;
+    Object.assign(sh.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 320 }); sh.camera.updateProjectionMatrix();
+    sh.bias = -0.0003; sh.normalBias = q === 'high' ? 0.03 : 0.06; sh.radius = q === 'high' ? 3 : 1.5;
+  }
+  // Texel-snapped light-space follow: the shadow frustum stays centred on the kart and moves in whole shadow texels (no shimmer).
+  followShadow(focus) {
+    const sun = this.world?.sun; if (!sun || !focus || !sun.castShadow || !sun.userData.dir) return;
+    const dir = sun.userData.dir, R = (this.gfx || resolveGfx(this.settings, this.settings.quality)).shadowR;
+    const texel = 2 * R / sun.shadow.mapSize.x;
+    const up0 = Math.abs(dir.y) > 0.95 ? _ZAX : _YAX;
+    const right = _sR.crossVectors(up0, dir).normalize(), up = _sU.crossVectors(dir, right).normalize();
+    const ds = Math.round(focus.dot(right) / texel) * texel - focus.dot(right);
+    const dt = Math.round(focus.dot(up) / texel) * texel - focus.dot(up);
+    _sT.copy(focus).addScaledVector(right, ds).addScaledVector(up, dt);
+    sun.target.position.copy(_sT);
+    sun.position.copy(_sT).addScaledVector(dir, 160);
+    sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
+  }
+  // One sun direction for the visible sun disc, the directional light (and so the shadows) and the reflected HDR environment.
+  syncSunWithSky() {
+    const w = this.world; if (!w) return;
+    w.sky.setSunDir(w.sun.userData.dir, w.sun.color);
+    w.env?.dispose?.();                       // world.js builds a generic env; replace it with the HDR sky env
+    this._env?.dispose?.();
+    this._env = buildSkyEnv(this.renderer, w.sky);
+    w.env = this._env; this.scene.environment = this._env;
+    this.applyShadows();
   }
   // adaptive resolution: if frames run long, render fewer pixels (the canvas stays full-size); creep back up when there is headroom
   adaptRes(dt) {
@@ -114,28 +195,32 @@ export class Game {
     this.stopLoopSounds();
     if (this.weather) { this.weather.dispose(); this.weather = null; this.audio.setWeather?.('clear', 0); }
     if (this.world) { this.world.dispose(); this.world = null; }
+    this._env?.dispose?.(); this._env = null;
     if (this.garage) { this.garage.dispose(); this.garage = null; }
     for (const v of this.visuals.values()) v.dispose?.();
     this.shotFx?.clear(); this.shotFx = null; this.input.setCombat?.(false); this.aim = null; this.hillMesh = null;
     this.visuals.clear(); this.hazardMeshes.clear(); this.projMeshes.clear(); this.markers = [];
     if (this.scene) this.scene.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose?.(); });
+    this.lights?.dispose(); this.lights = null;
     this.scene = null; this.fx = null; this.race = null; this.cfg = null; this.guide = null;
     this.renderer.renderLists.dispose();
   }
   stopLoopSounds() { this.audio.stopEngine(); }
 
   async buildScene(trackId, tod = 'default') {
+    this.refreshGraphics();
     this.dark = tod === 'night' || (tod === 'default' && (getTrack(trackId).theme === 'city'));
     const track = getTrack(trackId);
     this.scene = new THREE.Scene();
     this.world = buildWorld(track, { quality: this.settings.quality, renderer: this.renderer, tod });
     this.scene.add(this.world.group, this.world.sky.mesh);
     this.scene.fog = this.world.fog; this.scene.background = new THREE.Color(this.world.bg);
-    this.scene.environment = this.world.env;
+    this.syncSunWithSky();
     this.scene.environmentIntensity = this.settings.reflections === false ? 0.5 : 1;   // Settings > Reflections (default on)
     this.renderer.toneMappingExposure = this.world.exposure;
-    this.post.look(POST_LOOK[track.theme] || POST_LOOK.stadium);
-    this.fx = new Effects(this.scene);
+    this.post.look(postLookFor(track));
+    this.fx = new Effects(this.scene, { quality: this.settings.quality });
+    this.lights = new VolumeLights(this.scene, { quality: this.settings.quality, track, volumetric: !!this.gfx?.volumetric });
     this.fx.setScale(this.canvas.height, this.camera.fov);
     this.track = track;
     return track;
@@ -158,7 +243,7 @@ export class Game {
     const paint = PAINT_BY_ID[k.color] || { color: k.color, accent: '#ffffff' };
     const v = createVehicle(k.vehicle, { color: paint.color, accent: paint.accent, stripe: k.stripe, number: (k.look && k.look.number) || k.number, look: k.look });
     this.scene.add(v.root);
-    if (this.dark) this.addBeams(v);
+    // headlight / tail-light cones are volumetric now (render/lights.js), not per-kart meshes
     // blob shadow for low quality
     const vis = { v, px: k.x, pz: k.z, ph: k.h, hop: 0, spin: 0, tilt: 0, pitch: 0, last: { x: k.x, z: k.z, h: k.h } };
     if (k.pid && k.pid[0] !== 'a' && !k.isPlayer) { // name tag over other human players
@@ -268,12 +353,15 @@ export class Game {
 
   // ------------------------------------------------------------ garage
   async showGarage(sel) {
+    this.refreshGraphics();
     this.clearScene();
     this.mode = 'garage';
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b1020);
     this.scene = scene; this.renderer.toneMappingExposure = 1.05;
-    this.post.look({ bloom: 0.5, threshold: 0.8, vig: 0.38, sat: 1.1, con: 1.08 }); Object.assign(this.post.params, { speed: 0, boost: 0, hit: 0 });
+    this.post.look({ bloom: 0.5, threshold: 0.8, vig: 0.38, sat: 1.1, con: 1.08, ao: 0.5, shaft: 0, fogDen: 0 });
+    this.post.configure({ ao: this.gfx?.ao ?? false });   // garage: AO only (no sun, no speed blur); the race flags are left as they were
+    Object.assign(this.post.params, { speed: 0, boost: 0, hit: 0, shaft: 0, sunVis: 0, fogK: 1, sunDir: null });
     const pm = new THREE.PMREMGenerator(this.renderer);
     const env = new THREE.Scene();
     env.add(new THREE.Mesh(new THREE.BoxGeometry(60, 30, 60), new THREE.MeshBasicMaterial({ color: 0x10162a, side: THREE.BackSide })));
@@ -393,9 +481,18 @@ export class Game {
     this.updateMarkers(t);
     this.updateCamera(dt, t, alpha);
     this.world.update(dt, t, cam, this.focusPos());
+    this.followShadow(this.focusPos());
     if (this.weather) { const fk0 = this.focusKart(); this.weather.update(dt, t, this.focusPos(), Math.abs(fk0.speed), fk0.h, { fog: this.scene.fog, sun: this.world.sun, hemi: this.world.hemi }); }
     this.world.setWet?.(this.weather ? this.weather.wetness : 0);   // puddles on the tarmac follow the rain
-    this.fx.update(dt);
+    {  // particle + volumetric environment (one object reused per frame)
+      const env = this._fxEnv || (this._fxEnv = { sun: null, hemi: null, fog: null, focus: null, camera: null, race: null, visuals: null, fx: null, wind: { x: 0, z: 0 } });
+      const fk1 = this.focusKart(), wk = this.weather ? this.weather.kind : 'clear';
+      env.sun = this.world.sun; env.hemi = this.world.hemi; env.fog = this.scene.fog; env.focus = this.focusPos(); env.camera = cam;
+      env.race = race; env.visuals = this.visuals; env.fx = this.fx; env.weather = wk; env.flash = this.weather ? this.weather.flash : 0;
+      env.dark = !!this.dark || wk === 'rain' || wk === 'storm' || wk === 'fog'; env.speed = Math.abs(fk1.speed); env.desert = this.track.theme === 'desert';
+      env.wind.x = this.weather ? (this.weather.s.wind || 0) * 0.8 : 0; env.wind.z = 0;
+      this.fx.update(dt, t, env); this.lights?.update(dt, t, env);
+    }
     if (this.shotFx) { this.shotFx.update(dt, race.combat ? race.combat.shots : [], t); this.updateHill(race, t); }
     // gate countdown lights
     if (this.mode === 'race' && race.state === 'countdown') { const n = Math.ceil(-race.time); this.world.gate.setLights(clamp(4 - n, 0, 3)); }
@@ -471,6 +568,7 @@ export class Game {
     root.visible = hoodHide ? false : k.invulnT > 0 && k.shieldT <= 0 && k.spinT <= 0 ? Math.floor(t * 14) % 2 === 0 : true;
     // wheels: spin faster than the road under power-slip, stop turning when locked
     animateVehicle(v, { speed: k.speed * (1 + 1.2 * (k.wheelSpin || 0)) * (1 - 0.9 * (k.wheelLock || 0)), steer: k.steer, dt: dt || 0.016, boost: k.boostT > 0 ? clamp(k.boostT * 1.4, 0, 1) : 0, lookBack: k.isPlayer && this.input.state.look });
+    setVehicleLod(v, v.root.position.distanceTo(this.camera.position)); // PROC-DETAIL: distance LOD for trim (one call, render loop)
     if (v.glow) { const gl = v.glow; gl.mesh.position.y = 0.05; const pulse = 0.78 + 0.22 * Math.sin(t * 3 + k.slot); gl.mat.opacity = pulse * (k.air ? 0.45 : 1); if (gl.rainbow) gl.mat.color.setHSL((t * 0.25 + k.slot * 0.13) % 1, 1, 0.55); }
     v.shield.visible = k.shieldT > 0;
     if (v.shield.visible) { v.shield.scale.setScalar(1 + Math.sin(t * 8) * 0.03); v.shield.material.opacity = k.shieldT < 2 && Math.floor(t * 8) % 2 ? 0.08 : 0.24; }
@@ -505,6 +603,18 @@ export class Game {
       for (const s of [-1, 1]) if (Math.random() < dt * 70) fx.boostFlame(ex + rx * s * 0.28, 0.72, ez + rz * s * 0.28, fxs, fzs, k.speed);
     }
     if (k.spinT > 0 && Math.random() < dt * 30) fx.tireSmoke(x, z, 0, 0, '#cfd3dc', 1.2);
+    // new emitters: only for karts close to the camera (or the player)
+    if (near || k.isPlayer) {
+      const wet = this.weather ? this.weather.wetness : 0;
+      for (const s of [-1, 1]) {
+        const wx = rearX + rx * s * 0.85, wz = rearZ + rz * s * 0.85;
+        if (wet > 0.2 && speedRatio > 0.3 && Math.random() < dt * 34 * wet) fx.waterSpray(wx, wz, fxs, fzs, Math.abs(k.speed), wet);   // rooster tails
+        if (k.surface === 'off' && speedRatio > 0.35 && Math.random() < dt * 18) fx.clods(wx, wz, k.vx, k.vz, dustCol, 1);
+        if (k.brakeP > 0.5 && Math.abs(k.speed) > 8 && Math.random() < dt * 20 * k.brakeP) fx.brakeSpark(wx, 0.3, wz, k.vx, k.vz);
+      }
+      const cold = theme === 'winter' || (this.weather && this.weather.kind === 'snow');
+      if (cold && speedRatio < 0.08 && Math.random() < dt * 10) fx.exhaust(rearX, 0.55, rearZ, fxs, fzs);   // idle exhaust on a cold start
+    }
   }
 
   // Render-only detail per kart: ground-contact blob (one instanced draw for all cars) and brake glow
@@ -551,6 +661,11 @@ export class Game {
     const lit = clamp(sun.intensity / 2.5, 0, 1) * (1 - 0.7 * (this.weather ? this.weather.wetness : 0));
     p.sunU = ws.x * 0.5 + 0.5; p.sunV = ws.y * 0.5 + 0.5;
     p.sunVis = facing * lit * (ws.z < 1 ? 1 : 0) * (this.settings.glare === false ? 0 : 1);   // Settings > Sun glare (default on)
+    // light shafts fade out when the sun leaves the frame; fog and shafts follow the weather
+    const edge = Math.max(Math.abs(p.sunU - 0.5), Math.abs(p.sunV - 0.5)), onScreen = clamp(1 - (edge - 0.42) * 5, 0, 1);
+    const fx = WEATHER_FX[this.cfg?.weatherKind] || WEATHER_FX.clear;
+    p.fogK = fx.fog; p.sunDir = sun.userData.dir; p.sunCol = sun.color;
+    p.shaft = this.gfx?.volumetric ? this.post.look_.shaft * p.sunVis * onScreen * fx.shaft : 0;
   }
 
   updateHazards(race, t) {
@@ -672,9 +787,9 @@ export class Game {
 
   // ---- photo mode (free orbit around the focused car while paused)
   startPhoto() { const k = this.focusKart(); this.photo = { yaw: k.h + Math.PI + 0.5, pitch: 0.22, dist: 7.5, fov: 48, h: 0, roll: 0 }; this.photoFilter('none'); }
-  stopPhoto() { this.photo = null; this.cam.init = false; this.camera.rotation.z = 0; if (this.track) this.post.look(POST_LOOK[this.track.theme] || POST_LOOK.stadium); }
+  stopPhoto() { this.photo = null; this.cam.init = false; this.camera.rotation.z = 0; if (this.track) this.post.look(postLookFor(this.track)); }
   photoFilter(name) {
-    const b = POST_LOOK[this.track?.theme] || POST_LOOK.stadium;
+    const b = postLookFor(this.track);
     const f = { none: {}, vivid: { sat: 1.5, con: 1.12, bloom: b.bloom * 1.2 }, noir: { sat: 0.03, con: 1.25, vig: 0.55 }, vintage: { sat: 0.78, con: 1.04, vig: 0.55, tint: [1.12, 1.0, 0.82] }, dream: { bloom: 0.9, threshold: 0.7, sat: 1.2, tint: [1.04, 0.98, 1.1] } }[name] || {};
     this.post.look({ ...b, ...f });
   }
@@ -857,7 +972,7 @@ export class Game {
         case 'item-got': if (mine) a.sfx('item-got'); break;
         case 'item-use': if (mine) a.sfx('item-use', { item: e.item }); break;
         case 'hit': if (k) { if (mine) { this.input.rumble(1, 0.8, 480); a.sfx('hit'); this.cam.shake = 1.4; } this.fx.burst(k.x, 0.8, k.z, e.kind === 'oil' ? '#b58aff' : '#ffb02e', 22); } break;
-        case 'wall': if (mine) { this.input.rumble(clamp(e.power / 10, 0.3, 1), 0.4, 200); a.sfx('wall', { power: e.power }); this.cam.shake = Math.max(this.cam.shake, clamp(e.power / 12, 0.3, 1.1)); } if (k) for (let i = 0; i < 8; i++) this.fx.spark(k.x, 0.6, k.z, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, '#ffd27a'); break;
+        case 'wall': if (mine) { this.input.rumble(clamp(e.power / 10, 0.3, 1), 0.4, 200); a.sfx('wall', { power: e.power }); this.cam.shake = Math.max(this.cam.shake, clamp(e.power / 12, 0.3, 1.1)); } if (k) for (let i = 0; i < 8; i++) this.fx.spark(k.x, 0.6, k.z, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, '#ffd27a'); if (k) this.fx.debris(k.x, 0.5, k.z, '#5a5f6a', 5); break;
         case 'bump': { const near = player && Math.hypot(player.x - e.x, player.z - e.z) < 30; if (near) { a.sfx('bump'); if (e.a === pid || e.b === pid) this.input.rumble(clamp(e.power / 12, 0.2, 0.8), 0.5, 160); } for (let i = 0; i < 6; i++) this.fx.spark(e.x, 0.7, e.z, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, '#fff0b0'); break; }
         case 'explosion': if (e.big && this.shotFx) this.shotFx.blast(e); else this.fx.explosion(e.x, e.z); a.sfx('explosion'); if (player && Math.hypot(player.x - e.x, player.z - e.z) < 25) this.cam.shake = 1.5; break;
         case 'projectile-hit': this.fx.burst(e.x, 1, e.z, '#46ffe0', 24); break;
@@ -871,7 +986,7 @@ export class Game {
         case 'land': if (mine) { this.input.rumble(clamp(e.power / 10, 0.2, 0.9), 0.3, 220); a.sfx('wall', { power: Math.min(8, e.power) }); this.cam.shake = Math.max(this.cam.shake, clamp(e.power / 14, 0.2, 0.8)); } if (k) this.fx.burst(k.x, 0.2, k.z, '#e8e8f0', 10); break;
         case 'flip': if (mine) { a.sfx('boost'); this.cam.shake = Math.max(this.cam.shake, 0.7); } if (k) this.fx.burst(k.x, 0.4, k.z, '#7dd3ff', 18); break;
         case 'crash-land': if (mine) { this.input.rumble(1, 0.6, 420); a.sfx('hit'); this.cam.shake = 1.2; } if (k) this.fx.burst(k.x, 0.4, k.z, '#ffb02e', 16); break;
-        case 'finish': if (mine) a.sfx('finish'); break;
+        case 'finish': if (mine) { a.sfx('finish'); const fp = this.focusKart(); if (fp) this.fx.confetti(fp.x, 2.5, fp.z, 70); } break;
         case 'elim': a.sfx(mine ? 'hit' : 'wall', { power: 6 }); this.fx.burst(e.x, 0.6, e.z, '#ff4fa8', 22); if (mine) this.cam.shake = 1.0; break;
         case 'slingshot': if (mine) { a.sfx('boost'); this.cam.shake = Math.max(this.cam.shake, 0.4); } break;
         case 'draft-full': if (mine) a.sfx('tier', { tier: 1 }); break;

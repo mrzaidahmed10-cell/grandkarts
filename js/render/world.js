@@ -9,8 +9,15 @@ const TOD_LIGHT = {
 import { THEMES } from './themes.js';
 import { rng, clamp, smoothstep, lerp } from '../core/util.js';
 import { zoneAt } from '../core/tracks.js';
+import { texSet, applyTexSet, macroVariation, shaderBump, pdEnable } from './proctex.js';
+import { setDetailQuality, detailFlags } from './gfx.js';
+import { applySSS } from './subsurface.js';
+import { Reflector } from '../../vendor/addons/objects/Reflector.js';
 
 const PI = Math.PI;
+// Which baked ground surface each track theme uses for terrain and shoulders (albedo is luminance-only there,
+// so the vertex colours from themes.js still set the hue).
+const GROUND_KIND = { stadium: 'grass', desert: 'sand', winter: 'snow', beach: 'sand', forest: 'dirt', city: 'concrete', town: 'concrete' };
 
 // ---------------------------------------------------------------- ribbons
 // offFn(i) -> [lateralStart, lateralEnd] (metres, +right). Returns indexed geometry.
@@ -292,6 +299,9 @@ function createWeather(kind, camera) {
 
 // ---------------------------------------------------------------- main
 export function buildWorld(track, { quality = 'high', renderer = null, tod = 'default' } = {}) {
+  setDetailQuality(quality);
+  const DF = detailFlags(quality);
+  const groundKind = GROUND_KIND[track.theme] || 'grass';
   const SK = track.def?.look || track.theme; // scene key: gameplay theme unless the map has its own look
   const T = THEMES[SK];
   const group = new THREE.Group();
@@ -355,7 +365,11 @@ export function buildWorld(track, { quality = 'high', renderer = null, tod = 'de
   tg.setIndex(tIdx);
   tg.computeVertexNormals();
   const detail = detailTex();
-  const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: T.terrain.rough ?? 1, metalness: 0, map: detail }));
+  const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: T.terrain.rough ?? 1, metalness: 0, map: detail });
+  // baked ground: luminance albedo x vertex colour, plus normal and roughness maps; macro drift hides the 30 m tile
+  const gSet = texSet(groundKind, { quality, mono: true });
+  if (gSet) { applyTexSet(terrainMat, gSet, { normalScale: 0.45 }); terrainMat.roughness = 1; macroVariation(terrainMat, { strength: 0.12, rough: 0.08, quality }); }
+  const terrain = new THREE.Mesh(tg, terrainMat);
   terrain.receiveShadow = true;
   group.add(terrain);
 
@@ -372,13 +386,28 @@ export function buildWorld(track, { quality = 'high', renderer = null, tod = 'de
       }
       ctx.putImageData(img, 0, 0);
     }, { srgb: false });
-    const wm = new THREE.MeshPhysicalMaterial({ color: T.water.color, roughness: 0.12, metalness: 0.0, transparent: true, opacity: T.water.opacity ?? 0.86, normalMap: wnorm, normalScale: new THREE.Vector2(0.55, 0.55), clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.4 });
     wnorm.repeat.set(70, 70);
-    water = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-PI / 2), wm);
-    water.position.y = T.water.level;
-    water.renderOrder = 1;
-    group.add(water);
-    animators.push((dt, t) => { wnorm.offset.set(t * 0.012, t * 0.007); });
+    if (DF.reflect) {
+      // High: planar reflection of the whole scene at half resolution, distorted by the wave normals and
+      // blended by Fresnel. The reflector renders the scene once more, but only while the water is in view.
+      const px = renderer ? renderer.getDrawingBufferSize(new THREE.Vector2()) : new THREE.Vector2(1280, 720);
+      water = new Reflector(new THREE.PlaneGeometry(4000, 4000).rotateX(-PI / 2), { textureWidth: Math.max(256, px.x >> 1), textureHeight: Math.max(256, px.y >> 1), clipBias: 0.003, multisample: 0, shader: WATER_REFLECT });
+      water.material.uniforms.uNormal.value = wnorm;
+      water.material.uniforms.uTint.value.set(T.water.color);
+      water.material.uniforms.uOpacity.value = T.water.opacity ?? 0.86;
+      water.material.transparent = true;
+      water.position.y = T.water.level;
+      water.renderOrder = 1;
+      group.add(water);
+      animators.push((dt, t) => { wnorm.offset.set(t * 0.012, t * 0.007); water.material.uniforms.uTime.value = t; });
+    } else {
+      const wm = new THREE.MeshPhysicalMaterial({ color: T.water.color, roughness: 0.12, metalness: 0.0, transparent: true, opacity: T.water.opacity ?? 0.86, normalMap: wnorm, normalScale: new THREE.Vector2(0.55, 0.55), clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.4 });
+      water = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-PI / 2), wm);
+      water.position.y = T.water.level;
+      water.renderOrder = 1;
+      group.add(water);
+      animators.push((dt, t) => { wnorm.offset.set(t * 0.012, t * 0.007); });
+    }
   }
 
   // ---- road, shoulder, kerbs
@@ -408,9 +437,10 @@ float pdNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
 normal = normalize(mix(normal, nonPerturbedNormal, gPuddle));`);
   };
   roadMat.customProgramCacheKey = () => 'road-puddle-v1';
-  { // fine asphalt grain: micro-bump so sun and reflections break up like real tarmac
-    const gr = canvasTex(256, 256, (c, w, h) => { const im = c.createImageData(w, h); for (let k = 0; k < w * h; k++) { const v = 90 + ((Math.sin(k * 12.9898) * 43758.5453) % 1 + 1) % 1 * 140; im.data[k * 4] = im.data[k * 4 + 1] = im.data[k * 4 + 2] = v; im.data[k * 4 + 3] = 255; } c.putImageData(im, 0, 0); }, { srgb: false, aniso: 8 });
-    gr.repeat.set(10, 120); roadMat.bumpMap = gr; roadMat.bumpScale = 0.6;
+  { // baked asphalt: aggregate grain, cracks and tar patches as a normal map + roughness map; the painted
+    // lines and the tyre-worn lanes stay in the albedo (Medium/High only; Low keeps the flat tarmac)
+    const aSet = texSet('asphalt', { quality });
+    if (aSet) { applyTexSet(roadMat, aSet, { keepMap: true, normalScale: 0.22 }); roadMat.roughness = Math.min(1, T.road.rough / 0.85); macroVariation(roadMat, { strength: 0.07, rough: 0.1, quality }); }
   }
   const Wd = track.W;
   const roadGeo = ribbon(track, (i) => [-Wd[i] / 2, Wd[i] / 2], 0.02, { vLen: 12 });
@@ -423,13 +453,17 @@ normal = normalize(mix(normal, nonPerturbedNormal, gPuddle));`);
     vLen: 12, colorFn: (i, s, o) => { T.shoulder(shoulderColor, i, o); return shoulderColor; },
   });
   for (const side of [-1, 1]) {
-    const m = new THREE.Mesh(shoulderGeoFn(side), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: detail }));
+    const shMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: detail });
+    const shSet = texSet(groundKind, { quality, mono: true });
+    if (shSet) { applyTexSet(shMat, shSet, { normalScale: 0.3 }); shMat.roughness = 1; }
+    const m = new THREE.Mesh(shoulderGeoFn(side), shMat);
     m.receiveShadow = true; group.add(m);
   }
 
   // kerbs on the corners
   const kTex = kerbTexture();
   const kerbMat = new THREE.MeshStandardMaterial({ map: kTex, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  { const kSet = texSet('concrete', { quality }); if (kSet) applyTexSet(kerbMat, kSet, { keepMap: true, normalScale: 0.6 }); }
   const kerbGeos = [];
   const strongK = 0.0075;
   const ksmooth = new Float32Array(N);
@@ -468,6 +502,8 @@ normal = normalize(mix(normal, nonPerturbedNormal, gPuddle));`);
 
   // ---- walls
   const wallMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: T.wall.rough ?? 0.85, metalness: T.wall.metal ?? 0.0, side: THREE.DoubleSide, flatShading: !!T.wall.flat });
+  // walls have no UVs: bump comes from world-space 3D noise (surface relief, not a flat colour)
+  shaderBump(wallMat, { freq: 1.3, amp: 0.2, space: 'world', quality, tag: 'wall' });
   for (const side of [-1, 1]) {
     const m = new THREE.Mesh(buildWall(track, side, T), wallMat);
     m.castShadow = false; m.receiveShadow = true;
@@ -497,6 +533,8 @@ normal = normalize(mix(normal, nonPerturbedNormal, gPuddle));`);
   const boxGeo = new THREE.BoxGeometry(1.5, 1.5, 1.5);
   const boxMat = new THREE.MeshStandardMaterial({ map: qTex, emissive: 0xffffff, emissiveMap: qTex, emissiveIntensity: 0.55, roughness: 0.3, transparent: true, opacity: 0.94 });
   const haloMat = new THREE.SpriteMaterial({ map: glowTex('#ffe9a8', 96), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 });
+  // item boxes are glossy translucent plastic: a little light passes through when the sun is behind them
+  applySSS(boxMat, { color: '#ffe9a8', strength: 0.55, power: 2.5, thickness: 0.8, quality });
   const boxMeshes = [];
   const boxes = { list: [] };
   function setBoxes(list) {
@@ -629,6 +667,31 @@ normal = normalize(mix(normal, nonPerturbedNormal, gPuddle));`);
     dispose() { dispose(group); },
   };
 }
+
+// Planar water: samples the mirror render target with a normal-map distortion, Fresnel-blended over a deep tint.
+const WATER_REFLECT = {
+  name: 'PlanarWater',
+  uniforms: {
+    color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null },
+    uNormal: { value: null }, uTint: { value: new THREE.Color('#2a7fb0') }, uTime: { value: 0 }, uOpacity: { value: 0.86 },
+  },
+  vertexShader: `uniform mat4 textureMatrix; varying vec4 vRefl; varying vec3 vWPos;
+    void main(){ vRefl = textureMatrix * vec4(position, 1.0); vec4 w = modelMatrix * vec4(position, 1.0); vWPos = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D uNormal; uniform vec3 uTint; uniform float uTime, uOpacity;
+    varying vec4 vRefl; varying vec3 vWPos;
+    void main(){
+      vec2 q = vWPos.xz * 0.02 + vec2(uTime * 0.01, uTime * 0.007);
+      vec3 nm = texture2D(uNormal, q).xyz * 2.0 - 1.0;
+      vec2 suv = vRefl.xy / vRefl.w + nm.xy * 0.035;
+      vec3 refl = texture2D(tDiffuse, suv).rgb;
+      vec3 V = normalize(cameraPosition - vWPos);
+      float fres = 0.04 + 0.96 * pow(1.0 - clamp(V.y, 0.0, 1.0), 5.0);
+      vec3 body = uTint * 0.35;
+      gl_FragColor = vec4(mix(body, refl, clamp(fres + 0.3, 0.0, 1.0)), uOpacity);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
 
 // ---------------------------------------------------------------- start gate
 function buildGate(track, T) {

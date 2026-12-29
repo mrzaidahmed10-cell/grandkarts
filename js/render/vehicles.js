@@ -3,6 +3,8 @@
 import { THREE, mergeGeometries, toCreasedNormals, canvasTex, glowTex } from './gfx.js';
 import { FINISHES, RIMS, GLOWS, FLAMES, HELMETS } from '../core/customize.js';
 import { VEHICLE_BY_ID, PAINT_BY_ID } from '../core/vehicles.js';
+import { clearcoatPeel, shaderBump, heightAO } from './proctex.js';
+import { applySSS } from './subsurface.js';
 
 const V3 = THREE.Vector3;
 const PI = Math.PI;
@@ -135,10 +137,15 @@ const shared = {};
 function sharedMats() {
   if (shared.ready) return shared;
   shared.carbon = new THREE.MeshPhysicalMaterial({ color: 0x15171c, roughness: 0.42, metalness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.25 });
+  // weave-scale relief on carbon, and undercarriage darkening (merged parts have no baked AO)
+  shaderBump(shared.carbon, { freq: 90, amp: 0.22, space: 'obj', tag: 'carbon' });
+  heightAO(shared.carbon, { floor: 0.5 });
   shared.metal = new THREE.MeshStandardMaterial({ color: 0xaab2bc, roughness: 0.28, metalness: 1 });
   shared.rimMetal = new THREE.MeshStandardMaterial({ color: 0xc4cad3, roughness: 0.22, metalness: 1, side: THREE.DoubleSide });
   shared.chrome = new THREE.MeshStandardMaterial({ color: 0xf2f5fa, roughness: 0.05, metalness: 1 });
   shared.rubber = new THREE.MeshStandardMaterial({ color: 0x121316, roughness: 0.95, metalness: 0 });
+  shaderBump(shared.rubber, { freq: 30, amp: 0.12, space: 'obj', tag: 'rubber' });
+  heightAO(shared.rubber, { floor: 0.55 });
   shared.disc = new THREE.MeshStandardMaterial({ color: 0x8b919a, roughness: 0.4, metalness: 0.9 });
   shared.glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1522, roughness: 0.03, metalness: 0.55, transparent: true, opacity: 0.8, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.5 });
   shared.lens = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.18, clearcoat: 0.3, envMapIntensity: 0.6, depthWrite: false });
@@ -184,11 +191,14 @@ function paintMats(color, accent, finish = 'gloss', helmet = null) {
   if (F.sheen) { paint.iridescence = 0.9; paint.iridescenceIOR = 1.6; paint.iridescenceThicknessMinimum = 200; paint.iridescenceThicknessMaximum = 520; }
   if (F.id === 'chrome') { paint.envMapIntensity = 1.6; }
   else addFlake(paint, F.m > 0.3 ? 0.35 : 0.12);
+  // clear-coat orange peel (clearcoat normal) and undercarriage AO; both are High-only and no-ops at Low/Medium
+  clearcoatPeel(paint, { freq: 260, amp: 0.05 });
+  heightAO(paint, { floor: 0.42 });
   const o = {
     paint,
     accent: new THREE.MeshPhysicalMaterial({ color: accent, metalness: 0.2, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.1 }),
     suit: new THREE.MeshStandardMaterial({ color: accent, roughness: 0.7 }),
-    helmet: new THREE.MeshPhysicalMaterial({ color: helmet || color, metalness: 0.3, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.04 }),
+    helmet: applySSS(new THREE.MeshPhysicalMaterial({ color: helmet || color, metalness: 0.3, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.04 }), { color: helmet || color, strength: 0.25, power: 3, thickness: 0.35 }),
     stripe: new THREE.MeshStandardMaterial({ color: accent, roughness: 0.4, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   };
   paintCache.set(key, o);
@@ -1973,6 +1983,7 @@ export function createVehicle(vehicleId, { color = '#e0243a', accent = '#ffd23f'
   const helmetHex = (HELMETS.find((h) => h.id === look.helmet) || {}).color || null;
   const M_ = paintMats(color, accent, look.finish || 'gloss', helmetHex);
   const mm = MAT_FOR_KEY(S, M_);
+  const lodFine = [];
   const tailMat = S.lightR.clone(); tailMat.userData.brakeLamp = true; mm.lightR = tailMat;
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -1980,6 +1991,7 @@ export function createVehicle(vehicleId, { color = '#e0243a', accent = '#ffd23f'
 
   for (const key in bp.parts) {
     const mesh = new THREE.Mesh(bp.parts[key], mm[key] || S.carbon);
+    if (LOD_FINE_KEYS.has(key)) lodFine.push(mesh);
     mesh.castShadow = key !== 'glass' && key !== 'lens';
     if (key === 'lens') mesh.renderOrder = 2;
     mesh.receiveShadow = false;
@@ -2103,7 +2115,7 @@ export function createVehicle(vehicleId, { color = '#e0243a', accent = '#ffd23f'
   const brakeMats = [tailMat];
   root.traverse((o) => { if (o.material && o.material.userData && o.material.userData.brake) brakeMats.push(o.material); });
   return {
-    root, body, wheels, head, steerWheel: col, flames, shield, size: bp.size, id: vehicleId, kind: bp.kind, brakeMats,
+    root, body, wheels, head, steerWheel: col, flames, shield, size: bp.size, id: vehicleId, kind: bp.kind, brakeMats, lodFine, lodFar: false,
     roofY: VEHICLE_BY_ID[vehicleId]?.look?.roofY ?? null,
     headBase: new V3(...bp.head.pos), flameMat, flameCore, helmet, glow,
   };
@@ -2125,6 +2137,17 @@ export function animateVehicle(v, s) {
     const flick = 0.85 + Math.random() * 0.3;
     for (const f of v.flames.children) { f.scale.set(1, 1, (0.4 + s.boost * 1.3) * flick); }
   }
+}
+
+// Distance LOD: beyond LOD_FAR metres the fine trim (grilles, chrome, dark inserts, spoke/detail sets) is hidden.
+// The bodywork, wheels, lights and glass stay, so silhouettes and colours do not change. Called once per frame.
+const LOD_FINE_KEYS = new Set(['dark', 'chrome', 'carbon']);
+const LOD_FAR = 35;
+export function setVehicleLod(v, dist) {
+  const far = dist > LOD_FAR;
+  if (!v || v.lodFar === far) return;
+  v.lodFar = far;
+  for (const m of v.lodFine || []) m.visible = !far;
 }
 
 export function disposeVehicleCaches() { /* materials/geometry are shared and live for the page lifetime */ }

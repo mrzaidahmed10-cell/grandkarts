@@ -182,3 +182,66 @@ The race sim (`js/core/race.js`) uses a bicycle chassis with per-axle tyres, int
 - Quality tiers are unchanged: low = direct render, medium = HDR + grade, high = MSAA 4 + bloom + PCFSoft shadows.
 - Wet races: tarmac puddles follow the weather wetness (world-space noise mask, no extra draw calls).
 - Each car has a ground-contact blob (one instanced draw for all cars); brake discs and tail lamps glow with the physics' brake pressure.
+
+## Graphics pipeline (sky, light, shadows, post)
+
+Files: `js/render/post.js` (post chain), `js/render/sky.js` (HDR sky + environment), `js/game.js` (sun/shadow/quality setup), Settings > Graphics in `js/ui/screens.js`, defaults in `js/store.js`.
+
+**Frame order** (medium and high; low renders straight to the canvas):
+
+1. Scene drawn into an HDR target (half-float, linear) with a depth texture. No MSAA: a multisampled depth texture did not resolve reliably and corrupted the depth-based fog and shafts. Anti-aliasing is SMAA instead.
+2. **Atmos pass** (one full-screen quad): per-pixel camera motion blur (High), exponential height fog that takes the sun's colour (in-scatter), and radial light shafts that only let sky samples through.
+3. **GTAO** ambient occlusion at half resolution (High by default; Medium if forced on).
+4. **Bloom** (High only, unchanged).
+5. **SMAA 1x** edge anti-aliasing.
+6. **Grade**: the existing radial speed blur and chromatic fringe, then lift / gamma / gain, split-toning, saturation and contrast, halation (High), sun glare, film grain, vignette, impact flash.
+7. **OutputPass**: ACES filmic tone mapping and sRGB, as before.
+
+**Sky and light.** `createSky` now renders the sun as an HDR disc (about 22–26x white, so it blooms and lights reflections) and moonlit themes use an HDR moon. `setSunDir` points the visible disc, the directional light and therefore the shadows at one direction. `buildSkyEnv` renders the same sky into the PMREM environment once per scene, so reflections see the sun. The old generic environment from `world.js` is replaced at scene build.
+
+**Shadows.** The shadow frustum follows the kart and snaps in light space to whole shadow texels, which stops shimmer. Sizes: High 4096 map, ±34 m; Medium 2048, ±40 m; Low 1024, ±48 m. High uses PCFSoft; Medium uses PCF with radius 1.5. Shadows end at the frustum edge (there is no cascade and no distance fade).
+
+**Per-pass cost** (render passes measured per frame with `renderer.render` calls, same session):
+
+| Pass | Cost | Tier |
+| --- | --- | --- |
+| Scene + shadow map | the scene (as before), shadow map now 4096 on High | all |
+| Atmos (motion blur 8 taps, depth fog, shafts 8 taps) | one full-screen quad, 9 depth reads per pixel | medium: fog + 5-tap shafts; high: all |
+| GTAO | an extra full scene pass with normal material (about the scene's draw calls again), plus AO, denoise and blend quads, half-res targets | high; medium if forced |
+| Bloom | as before | high |
+| SMAA | three full-screen quads, two half-float targets | medium + high |
+| Grade | one quad, up to 10 radial taps, plus 8 halation taps on high | all |
+
+Measured `renderer.render` calls per frame on apex: low 1, medium 7 (12 with AO forced on), high 20 with everything off and 25 with AO on. Draw-call totals swing with the visible set as the car moves, so they were not used for comparison. Swiftshader cannot give real frame times, so the GPU cost itself is unmeasured.
+
+**Settings > Graphics** (`store.js` defaults):
+
+- `ao`: `auto` | `on` | `off` (auto = High only).
+- `volumetric`: `auto` | `on` | `off` (fog and light shafts; auto = High and Medium).
+- `shadows`: `auto` | `low` | `medium` | `high` (auto follows the tier).
+- `motionBlur`: boolean, default on. It gates the per-pixel camera blur (High only) and the existing speed blur.
+- `reflections`, `glare`: booleans, default on.
+
+Changing a Graphics setting calls `applyQuality()`. Quality and Graphics settings are re-read before every scene and garage build, because the settings proxy can load after the `Game` is constructed.
+
+**Looks.** `POST_LOOK` in `game.js` has one entry per track id (apex, dune, frost, cove, redwood, ridge, canyon, iowacity, neon), per arena look and per theme alias. Each sets bloom, lift/gain/gamma, split-toning, halation, grain, height fog density and in-scatter, and light-shaft strength. Weather scales fog density and shafts (`WEATHER_FX`).
+
+**Known limits.** Motion blur is camera-only: karts are not blurred by their own velocity. Shadows have no cascades or distance fade. GTAO is a second full scene pass, so it is the largest single cost. SMAA works on HDR input before the grade. Cloud shadows do not exist.
+
+## Procedural surface detail (render tiers)
+
+- `js/render/proctex.js`: tileable baked sets (albedo, normal, roughness) for asphalt, concrete, grass, sand, dirt, snow, rock, brick, plaster and metal panels, cached per size; a world-space macro-variation hook; shader bump for geometry without UVs; clearcoat orange peel; height-based AO for merged car parts.
+- `js/render/subsurface.js`: `applySSS(material, {color, strength, power, thickness})`, a wrapped-diffuse plus transmission term (item boxes, helmets).
+- `js/render/gfx.js`: `detailFlags(quality)` and `setDetailQuality(q)`. Low = plain materials, Medium = 256 px normal/roughness maps, High = 512 px maps plus macro variation, planar water, SSS, clearcoat peel and AO.
+- Planar water at High uses `vendor/addons/objects/Reflector.js` at half resolution. Vehicles use `setVehicleLod(v, dist)` (game.js render loop) to hide trim beyond 35 m.
+
+## Particles, volumetric light and weather (fx pass)
+
+- `js/render/particles2.js`: `ParticlePool` = instanced billboards with typed-array state written in place (no per-frame allocation). One mesh per pool, so one draw call per pool. Per-instance `aPos/aVel/aSize/aCol/aMeta`; `aSize.y > 0` turns a particle into a velocity-aligned streak. The vertex shader adds a cheap curl-like swirl; the fragment shader samples a procedural 2x2 alpha atlas (`particleAtlas()`: smoke wisp, puff, spark glow, flame teardrop) built from the `fbm` in gfx.js at startup.
+- Pools (budgets per tier, `TIER` in fx.js): `smoke` (alpha) 260/560/1000, `add` (additive, HDR colour x1.8 so it blooms) 360/700/1100, `solid` (alpha debris, leaves, confetti) 160/300/420 for Low/Medium/High. Shock rings are one instanced mesh (3/4/6 slots).
+- Lighting on particles: `uLit` is a tint from the sun and hemisphere lights (`Effects.update` takes `{sun, hemi}`). Near-camera fade and ground-contact fade are applied in the fragment shader. There is no scene depth texture, so this is not true soft-particle depth.
+- Emitters (fx.js): `tireSmoke`, `dust`, `clods` (surface debris), `spark` (streaks), `boostFlame`, `waterSpray` (rooster tails on wet road), `exhaust` (cold-start idle cloud), `brakeSpark`, `debris`, `explosion` + `shockwave` + `column` (smoke column with wind drift), `blast`, `burst`, `leaves`, `confetti` (finish). Older callers (`weapons.js`, `game.js`) keep the `add.emit` / `smoke.emit` signature with optional `cell, stretch, turb, bounce` at the end.
+- `js/render/lights.js` (`VolumeLights`): headlight and tail-light cones (instanced, for the 2 nearest karts, night / dusk / rain / storm / fog only; they replace the old per-kart beam meshes), neon halos along the track (HDR, falloff by radius; Neon Harbor, Neon Foundry, Orbital Dock, Reactor Core), world-anchored 5x5-tile fog banks in 3 layers (volumetric tier), redwood light shafts, desert heat-haze sheet, dust motes and leaves.
+- Volumetrics follow Settings > Graphics > Volumetric (`gfx.volumetric`, on for Medium and High by default). Low has no fog banks, shafts or shimmer.
+- Bloom: additive pools and halos are HDR, and the `toneMapped: false` materials feed the existing UnrealBloomPass. The UI is untouched.
+- Known gaps: no scene depth-based soft particles; the heat shimmer is an additive haze, not a refraction; no sandstorm weather kind; weather rain/snow streaks are unchanged from before.
