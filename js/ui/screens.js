@@ -5,14 +5,14 @@ import { trackThumb, trackIcon } from './thumbs.js';
 import { store } from '../store.js';
 import { api } from '../api.js';
 import { buyVehicle, priceOf } from '../core/economy.js';
-import { VEHICLES, PAINTS, STRIPES, PAINT_BY_ID, VEHICLE_BY_ID } from '../core/vehicles.js';
+import { VEHICLES, PAINTS, STRIPES, PAINT_BY_ID, VEHICLE_BY_ID, FAMILIES, familyOf } from '../core/vehicles.js';
 import { FINISHES, RIMS, GLOWS, FLAMES, HELMETS, defaultLook, cleanLook, randomLook, ownsPart, unownedParts, buyParts } from '../core/customize.js';
 import { RACE_TRACKS, CUPS, TRACK_DEFS, getTrack } from '../core/tracks.js';
 import { trackMap, ZONE_COLORS } from './trackmap.js';
 import { confetti } from './helpers.js';
 import { CLASSES, DIFFICULTIES, classFor } from '../core/skill.js';
 import { ITEM_INFO } from '../core/race.js';
-import { keyHints } from '../input.js';
+import { keyHints, keyName, codeName, effectiveBinds, BIND_ACTIONS, KEY_ONLY_ACTIONS } from '../input.js';
 import { fmtTime, ordinal } from '../core/util.js';
 
 const trackName = (id) => { const m = id.endsWith('~m'), b = m ? id.slice(0, -2) : id; return (TRACK_DEFS.find((t) => t.id === b)?.name || id) + (m ? ' (Mirror)' : ''); };
@@ -76,7 +76,7 @@ export const screens = {
   async screenGarage({ first = false } = {}) {
     const p = store.profile;
     const sel = { vehicle: p.vehicle, color: p.color, stripe: p.stripe, look: { ...defaultLook(), ...cleanLook(p.look) } };
-    let name = p.name, tab = 'vehicle';
+    let name = p.name, tab = 'vehicle', vfam = 'All';
     this.setBack(first ? null : () => this.screenMenu());
     this.demoOff();
     const TABS = [['vehicle', 'Vehicle'], ['paint', 'Paint'], ['finish', 'Finish'], ['wheels', 'Wheels'], ['fx', 'Effects'], ['driver', 'Driver']];
@@ -107,7 +107,10 @@ export const screens = {
     const body = () => {
       const v = VEHICLE_BY_ID[sel.vehicle], L = sel.look, pc = PAINT_BY_ID[sel.color] || PAINTS[0];
       if (tab === 'vehicle') {
-        return `<div class="vlist" id="vl">${[...VEHICLES].sort((a, b) => (owned(b.id) - owned(a.id)) || ((a.price || 0) - (b.price || 0))).filter((x) => !first || owned(x.id)).map((x) => `<button class="vbtn ${x.id === sel.vehicle ? 'on' : ''} ${owned(x.id) ? '' : 'locked'}" data-v="${x.id}"><span>${esc(x.name)}<small>${esc(x.cls || x.type)}</small></span>${owned(x.id) ? '' : coin(x.price || 600)}</button>`).join('')}</div>
+        const list = [...VEHICLES].sort((a, b) => (owned(b.id) - owned(a.id)) || ((a.price || 0) - (b.price || 0))).filter((x) => (!first || owned(x.id)) && (vfam === 'All' || familyOf(x) === vfam));
+        return `<div class="gtabs vfam" id="vf">${FAMILIES.map((f) => `<button data-vf="${f}" class="${f === vfam ? 'on' : ''}">${f}</button>`).join('')}</div>
+          <div class="dim tiny vcount">${list.length} of ${VEHICLES.length}${vfam === 'All' ? '' : ' · ' + esc(vfam)}</div>
+          <div class="vlist" id="vl">${list.map((x) => `<button class="vbtn ${x.id === sel.vehicle ? 'on' : ''} ${owned(x.id) ? '' : 'locked'}" data-v="${x.id}"><span>${esc(x.name)}<small>${esc(x.cls || x.type)}</small></span>${owned(x.id) ? '' : coin(x.price || 600)}</button>`).join('')}</div>
           <div class="panel pad col" style="gap:10px"><div class="dim small">${esc(v.blurb)}</div><div class="stats">${Object.entries(v.stats).map(([k, val]) => `<div class="stat"><span>${k}</span><div class="bar"><i style="width:${val * 100}%"></i></div></div>`).join('')}</div></div>`;
       }
       if (tab === 'paint') {
@@ -143,6 +146,7 @@ export const screens = {
       const b = e.target.closest('button'); if (!b) return;
       const d = b.dataset; let full = true;
       if (d.tab) tab = d.tab;
+      else if (d.vf) vfam = d.vf;
       else if (d.v) sel.vehicle = d.v;
       else if (d.c) { sel.color = d.c; upd({ paint: null }); }
       else if (d.ac) upd({ accent: d.ac.toLowerCase() });
@@ -414,12 +418,19 @@ export const screens = {
         <div class="srow"><div><b>Steering style</b><div class="tiny dim">Buttons = arrow pads. Wheel = drag a steering wheel (touch or mouse). Both come with gas and brake pedals.</div></div><div class="opts" id="cs">${[['buttons', 'Buttons'], ['wheel', 'Wheel']].map(([v, l]) => `<button class="opt ${s.controls === v ? 'on' : ''}" data-cs="${v}">${l}</button>`).join('')}</div></div>
         <div class="srow"><div><b>On-screen controls</b><div class="tiny dim">Wheel, pedals and buttons on the screen. Auto shows them on touch devices only.</div></div><div class="opts" id="os">${[['auto', 'Auto'], ['on', 'Always'], ['off', 'Off']].map(([v, l]) => `<button class="opt ${s.onscreen === v ? 'on' : ''}" data-os="${v}">${l}</button>`).join('')}</div></div>
         <div class="srow"><div><b>Auto-accelerate (touch)</b><div class="tiny dim">Keep your foot down automatically; use the brake pedal to slow.</div></div><div class="opts" id="ag">${[[true, 'On'], [false, 'Off']].map(([v, l]) => `<button class="opt ${!!s.autoGas === v ? 'on' : ''}" data-ag="${v}">${l}</button>`).join('')}</div></div>
-        <div class="srow"><div><b>Transmission</b><div class="tiny dim">Manual: shift with <kbd>X</kbd> up / <kbd>Z</kbd> down (D-pad up/down, or the ▲▼ buttons). Shift near redline for a perfect-shift boost; hit the limiter and you lose power.</div></div><div class="opts" id="mt">${[[false, 'Auto'], [true, 'Manual']].map(([v, l]) => `<button class="opt ${!!s.manual === v ? 'on' : ''}" data-mt="${v}">${l}</button>`).join('')}</div></div>
-        <div class="srow"><div><b>Camera</b><div class="tiny dim">Press V in a race (or the camera button) to switch any time. Hold right mouse button to look around.</div></div><div class="opts" id="cm">${['Chase', 'Far', 'Hood', 'Bumper', 'Top', 'Cockpit'].map((l, i) => `<button class="opt ${(s.camera | 0) === i ? 'on' : ''}" data-cm="${i}">${l}</button>`).join('')}</div></div>
+        <div class="srow"><div><b>Transmission</b><div class="tiny dim">Manual: shift with <kbd>${keyName('shiftUp')}</kbd> up / <kbd>${keyName('shiftDown')}</kbd> down (D-pad up/down, or the ▲▼ buttons). Shift near redline for a perfect-shift boost; hit the limiter and you lose power.</div></div><div class="opts" id="mt">${[[false, 'Auto'], [true, 'Manual']].map(([v, l]) => `<button class="opt ${!!s.manual === v ? 'on' : ''}" data-mt="${v}">${l}</button>`).join('')}</div></div>
+        <div class="srow"><div><b>Camera</b><div class="tiny dim">Press <kbd>${keyName('camera')}</kbd> in a race (or the camera button) to switch any time. Hold right mouse button to look around.</div></div><div class="opts" id="cm">${['Chase', 'Far', 'Hood', 'Bumper', 'Top', 'Cockpit'].map((l, i) => `<button class="opt ${(s.camera | 0) === i ? 'on' : ''}" data-cm="${i}">${l}</button>`).join('')}</div></div>
         <div class="srow"><div><b>Default rival difficulty</b></div><div class="opts" id="df">${DIFFICULTIES.map((d) => `<button class="opt ${store.profile.difficulty === d.id ? 'on' : ''}" data-d="${d.id}">${d.name}</button>`).join('')}</div></div>
         <div class="srow"><div><b>Skill check</b><div class="tiny dim">Retake the calibration races to reset your rating (${classFor(store.profile.rating).name}).</div></div><button class="btn sm" data-act="retake">Retake</button></div>
         <div class="srow"><div><b>Test drive</b><div class="tiny dim">Replay the tutorial.</div></div><button class="btn sm" data-act="tut">Replay</button></div>
         <div class="srow"><div><b>Account</b><div class="tiny dim">${store.signedIn ? 'Signed in as @' + esc(store.user) + ' — progress syncs online.' : 'Guest — progress stays on this device.'}</div></div><button class="btn sm" data-act="acct">${store.signedIn ? 'Sign out' : 'Create account'}</button></div>
+      </div>
+      <div class="sect" style="margin-top:18px">Controls</div>
+      <div class="panel pad" style="max-width:640px;width:100%" id="kbpanel">
+        <h3 style="margin-bottom:4px">Key binds</h3>
+        <div class="tiny dim" style="margin-bottom:6px">Rebind, then press a key or mouse button. Esc cancels, Backspace clears. A key taken from another action unbinds it there.</div>
+        <div id="kbrows"></div>
+        <div class="row" style="justify-content:space-between;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap"><span id="kbnote" class="tiny" role="status" aria-live="polite" style="color:#ffd568;min-height:16px"></span><button class="btn sm ghost" data-kb-all>Reset all to default</button></div>
       </div></div>`);
     el.addEventListener('click', (e) => {
       const q = e.target.closest('[data-q]'); if (q) { store.updateSettings({ quality: q.dataset.q }); this.game.applyQuality(); $$('#q .opt', el).forEach((b) => b.classList.toggle('on', b === q)); this.audio.sfx('ui'); }
@@ -432,6 +443,67 @@ export const screens = {
       if ('shake' in e.target.dataset) store.updateSettings({ shake: +e.target.value });
     });
     el.addEventListener('change', (e) => { if (e.target.dataset.vol === 'sfx') this.audio.sfx('ui-ok'); });
+
+    // Key binds. Rebind listens in the capture phase on window and stops the event there, so the game never sees the key.
+    const LABEL = Object.fromEntries(BIND_ACTIONS);
+    let cap = null;
+    const note = (msg) => { const n = $('#kbnote', el); if (n) n.textContent = msg || ''; };
+    const renderKeys = () => {
+      const ov = store.profile.settings.binds || {}, eff = effectiveBinds(ov);
+      $('#kbrows', el).innerHTML = BIND_ACTIONS.map(([a, label]) => {
+        const custom = Object.prototype.hasOwnProperty.call(ov, a), on = cap === a;
+        const chips = eff[a].length ? [...new Set(eff[a].map(codeName))].map((n) => `<kbd>${esc(n)}</kbd>`).join(' ') : '<span class="tiny dim">unbound</span>';
+        return `<div class="srow kbrow${on ? ' capturing' : ''}"><div class="kb-l"><b>${esc(label)}</b>${custom ? '<div class="tiny dim">custom</div>' : ''}</div><div class="kb-keys">${on ? '<span class="tiny kb-wait">Press a key or mouse button…</span>' : chips}</div><div class="opts"><button class="btn sm" data-kb-rebind="${a}"${cap ? ' disabled' : ''}>${on ? 'Waiting' : 'Rebind'}</button><button class="btn sm ghost" data-kb-reset="${a}"${custom ? '' : ' disabled'}>Reset</button></div></div>`;
+      }).join('');
+    };
+    // Set one action's keys. Any other action that had one of these keys loses it (unbound), and the note says so.
+    const setBind = (a, codes) => {
+      const ov = { ...(store.profile.settings.binds || {}) }, eff = effectiveBinds(ov), gone = [];
+      if (codes.length) for (const o of Object.keys(eff)) {
+        if (o === a) continue;
+        const hit = eff[o].filter((c) => codes.includes(c));
+        if (!hit.length) continue;
+        ov[o] = eff[o].filter((c) => !codes.includes(c));
+        gone.push(`${[...new Set(hit.map(codeName))].join(' / ')} from ${LABEL[o]}`);
+      }
+      ov[a] = codes;
+      store.updateSettings({ binds: ov });
+      note(gone.length ? `Unbound ${gone.join('; ')}.` : '');
+    };
+    // After a mouse capture, swallow the click that the same press produces, so the Rebind button doesn't restart the capture.
+    const swallowClick = () => {
+      const f = (e) => { e.stopPropagation(); e.preventDefault(); };
+      const onUp = () => { addEventListener('click', f, { capture: true, once: true }); setTimeout(() => removeEventListener('click', f, true), 0); };   // the click follows the mouseup in the same task
+      addEventListener('mouseup', onUp, { capture: true, once: true }); setTimeout(() => removeEventListener('mouseup', onUp, true), 1500);
+    };
+    const startCap = (a) => {
+      if (cap) return;
+      cap = a; renderKeys(); note('');
+      const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+      const finish = (msg) => { cap = null; removeEventListener('keydown', onKey, true); removeEventListener('mousedown', onMouse, true); removeEventListener('contextmenu', stop, true); renderKeys(); if (msg) note(msg); };
+      const onKey = (e) => {
+        if (!el.isConnected) return finish();   // left the screen mid-capture: let the key through
+        stop(e);
+        if (e.repeat) return;
+        if (e.code === 'Escape') return finish('Cancelled.');
+        if (e.code === 'Backspace') { setBind(a, []); return finish(`${LABEL[a]} cleared.`); }
+        setBind(a, [e.code]); finish();
+      };
+      const onMouse = (e) => {
+        if (!el.isConnected) return finish();
+        stop(e);
+        if (KEY_ONLY_ACTIONS.has(a)) return note(`${LABEL[a]} works from the keyboard only.`);
+        setBind(a, ['Mouse' + e.button]); finish(); swallowClick();
+      };
+      addEventListener('keydown', onKey, true); addEventListener('mousedown', onMouse, true); addEventListener('contextmenu', stop, true);
+    };
+    el.addEventListener('click', (e) => {
+      const rb = e.target.closest('[data-kb-rebind]'); if (rb) { startCap(rb.dataset.kbRebind); return; }
+      const rs = e.target.closest('[data-kb-reset]');
+      if (rs) { const ov = { ...(store.profile.settings.binds || {}) }; delete ov[rs.dataset.kbReset]; store.updateSettings({ binds: ov }); note(''); renderKeys(); this.audio.sfx('ui'); return; }
+      if (e.target.closest('[data-kb-all]')) { store.updateSettings({ binds: {} }); note('All key binds reset to default.'); renderKeys(); this.audio.sfx('ui'); }
+    });
+    renderKeys();
     this.bind(el, { retake: () => this.screenIntro('placement'), tut: () => { this.screenIntro('tutorial'); }, acct: async () => { if (store.signedIn) await store.logout(); this.screenTitle(); } });
   },
 
@@ -442,7 +514,7 @@ export const screens = {
     const itemDesc = { turbo: 'Instant speed boost.', triple: 'Three boosts — use them one at a time.', oil: 'Drop a slick behind you; rivals who hit it spin out.', mine: 'Leave a mine on the road.', seeker: 'Homing pod that chases the kart ahead.', shield: 'Absorbs one hit.' };
     const el = this.show(`<div class="screen shade-full"><div class="top">${back()}<h2>How to play</h2></div>
       <div class="help-grid">
-        <div class="panel"><h3>Controls</h3><div class="small col" style="gap:6px"><div>Accelerate <kbd>${kb.accel}</kbd></div><div>Steer <kbd>${kb.steer}</kbd></div><div>Brake / reverse <kbd>${kb.brake}</kbd></div><div>Drift <kbd>${kb.drift}</kbd></div><div>Use item <kbd>${kb.item}</kbd></div><div>Jump <kbd>${kb.jump}</kbd> (2 s cooldown) · hold Drift in the air + steer / <kbd>W</kbd><kbd>S</kbd> to flip, land clean for a boost</div><div>Manual gears <kbd>${kb.shiftUp}</kbd> up · <kbd>${kb.shiftDn}</kbd> down (Settings → Transmission)</div><div>Respawn <kbd>R</kbd> · Look back <kbd>C</kbd> · Pause <kbd>Esc</kbd></div><div class="dim tiny" style="margin-top:6px">Xbox controller: ${pad.steer} steers · ${pad.accel} gas · ${pad.brake} brake / reverse · ${pad.drift} drift · ${pad.item} item · ${pad.jump} jump · ${pad.reset} respawn · Menu to pause. In menus: D-pad / stick to move, A select, B back. Touch / mouse: on-screen steering wheel or arrow pads, plus gas and brake pedals (Settings → Steering style).</div></div></div>
+        <div class="panel"><h3>Controls</h3><div class="small col" style="gap:6px"><div>Accelerate <kbd>${kb.accel}</kbd></div><div>Steer <kbd>${kb.steer}</kbd></div><div>Brake / reverse <kbd>${kb.brake}</kbd></div><div>Drift <kbd>${kb.drift}</kbd></div><div>Use item <kbd>${kb.item}</kbd></div><div>Jump <kbd>${kb.jump}</kbd> (2 s cooldown) · hold Drift in the air + steer / <kbd>${keyName('accel')}</kbd><kbd>${keyName('brake')}</kbd> to flip, land clean for a boost</div><div>Manual gears <kbd>${kb.shiftUp}</kbd> up · <kbd>${kb.shiftDn}</kbd> down (Settings → Transmission)</div><div>Respawn <kbd>${kb.reset}</kbd> · Look back <kbd>${keyName('look')}</kbd> · Pause <kbd>${keyName('pause')}</kbd> · Change keys in Settings → Key binds</div><div class="dim tiny" style="margin-top:6px">Xbox controller: ${pad.steer} steers · ${pad.accel} gas · ${pad.brake} brake / reverse · ${pad.drift} drift · ${pad.item} item · ${pad.jump} jump · ${pad.reset} respawn · Menu to pause. In menus: D-pad / stick to move, A select, B back. Touch / mouse: on-screen steering wheel or arrow pads, plus gas and brake pedals (Settings → Steering style).</div></div></div>
         <div class="panel"><h3>Drifting</h3><div class="small">Tap drift while turning to hop into a slide. Hold it and the meter charges through <b style="color:#7dd3ff">blue</b>, <b style="color:#ffb02e">orange</b> and <b style="color:#d27dff">purple</b>. Release to fire a turbo boost — the longer the slide, the bigger the boost.</div></div>
         <div class="panel"><h3>Rocket start</h3><div class="small">Hold accelerate as the last light goes out for a free burst off the line — but go too early and you’ll stall.</div></div>
         <div class="panel"><h3>Surfaces</h3><div class="small">Stay on the tarmac: grass and sand slow you down. <b style="color:#9fe8ff">Ice</b> removes grip, <b style="color:#8ab4ff">wet</b> patches loosen it, and kerbs are safe to clip. Boost pads give a free burst.</div></div>

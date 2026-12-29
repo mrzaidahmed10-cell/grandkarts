@@ -1,4 +1,6 @@
 // Combat HUD: crosshair, health, weapon/ammo, kill feed, mode score, respawn overlay, sniper scope.
+import { keyName } from '../input.js';
+import { WEAPONS } from '../core/combat.js';
 const esc = (t) => String(t ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -16,7 +18,7 @@ export class CombatHud {
       <div class="ch-hp" id="ch-hp"><div class="hpbar"><i id="ch-hpf"></i></div><b id="ch-hpn">100</b><small>HEALTH</small></div>
       <div class="ch-wpn" id="ch-wpn"><div class="wslots" id="ch-slots"></div><div class="wname" id="ch-wname"></div><div class="wammo"><b id="ch-ammo">0</b><span id="ch-mag">/0</span></div><div class="wbar"><i id="ch-wbar"></i></div><small id="ch-wmsg"></small></div>
       <div class="ch-dead" id="ch-dead"><div class="dd-t">WRECKED</div><div class="dd-by" id="ch-by"></div><div class="dd-r" id="ch-resp"></div></div>
-      <div class="ch-lock" id="ch-lock">CLICK TO AIM &nbsp;·&nbsp; MOUSE aim · LMB fire · RMB zoom · 1-4 / wheel weapon</div>
+      <div class="ch-lock" id="ch-lock">CLICK TO AIM &nbsp;·&nbsp; MOUSE aim · ${keyName('fire')} fire · ${keyName('zoom')} zoom · ${keyName('weapon1')}–${keyName('weapon4')} / wheel weapon</div>
       <div class="ch-board" id="ch-board"></div>`;
     root.appendChild(this.el);
     this.q = (id) => this.el.querySelector('#' + id);
@@ -40,11 +42,13 @@ export class CombatHud {
     E['ch-hpf'].style.width = (hpp * 100).toFixed(1) + '%'; E['ch-hpf'].className = hpp < 0.3 ? 'low' : hpp < 0.6 ? 'mid' : '';
     set('hp', Math.ceil(c.hp), (v) => (E['ch-hpn'].textContent = v));
     // weapon
-    set('slots', c.slots.map((w) => w.a).join(',') + c.wpn, () => (E['ch-slots'].innerHTML = c.slots.map((w, i) => `<span class="${i === c.wpn ? 'on' : ''}" style="--c:${w.c}"><kbd>${i + 1}</kbd><i style="height:${Math.round(w.a / w.m * 100)}%"></i></span>`).join('')));
+    // slot strip: a window of five around the selected weapon; keys 1-9, then "+" (reached with next/prev only)
+    const N = c.slots.length, VIS = 5, start = Math.max(0, Math.min(c.wpn - 2, N - VIS));
+    set('slots', c.slots.map((w) => w.a).join(',') + '|' + c.wpn, () => (E['ch-slots'].innerHTML = (start > 0 ? '<em class="more">‹</em>' : '') + c.slots.slice(start, start + VIS).map((w, j) => { const i = start + j; return `<span class="${i === c.wpn ? 'on' : ''}" style="--c:${w.c}"><kbd>${i < 9 ? i + 1 : '+'}</kbd><i style="height:${Math.round(w.a / w.m * 100)}%"></i></span>`; }).join('') + (start + VIS < N ? '<em class="more">›</em>' : '')));
     set('wn', c.wname, (v) => { E['ch-wname'].textContent = v; E['ch-wname'].style.color = c.wcolor; });
     set('ammo', c.ammo, (v) => (E['ch-ammo'].textContent = v)); set('mag', c.mag, (v) => (E['ch-mag'].textContent = '/' + v));
     const rl = c.reloadT > 0; E['ch-wbar'].style.width = (rl ? (1 - c.reloadT / c.reload) * 100 : c.ammo / c.mag * 100).toFixed(1) + '%'; E['ch-wbar'].className = rl ? 'rl' : '';
-    set('wmsg', rl ? 'RELOADING' : c.ammo === 0 ? 'EMPTY' : '', (v) => (E['ch-wmsg'].textContent = v));
+    set('wmsg', rl ? 'RELOADING' : c.ammo === 0 ? 'EMPTY' : (WEAPONS[c.wpn]?.tier ?? ''), (v) => (E['ch-wmsg'].textContent = v));
     // crosshair state
     E['ch-cross'].className = 'ch-cross' + (c.hit > 0 ? ' hit' : '') + (c.zoomed ? ' zoom' : '') + (c.dead ? ' off' : '');
     E['ch-scope'].className = 'ch-scope' + (c.zoomed ? ' on' : '');

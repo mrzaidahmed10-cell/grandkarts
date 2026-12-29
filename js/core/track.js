@@ -18,6 +18,58 @@ export class Track {
     this.wallGap = def.wallGap ?? 10;
     this.baseWidth = def.width ?? 24;
     this._build();
+    this._buildObstacles();
+  }
+
+  // Arena cover: def.obstacles = [{type:'circle', x, z, r, top?} | {type:'box', x, z, w, d, h (heading), top?}].
+  // A box's w runs across its heading and d along it. top = height in metres (default 3); karts above it pass over.
+  _buildObstacles() {
+    this.obstacles = (this.def.obstacles || []).map((o) => {
+      const top = o.top ?? 3;
+      if (o.type === 'circle') return { ...o, top, R: o.r };
+      const c = Math.cos(o.h), s = Math.sin(o.h);   // A = across = (c, -s), B = along = (s, c), orthonormal
+      return { ...o, top, ax: c, az: -s, bx: s, bz: c, hw: o.w / 2, hd: o.d / 2, R: Math.hypot(o.w, o.d) / 2 };
+    });
+  }
+
+  /** Push-out test for a kart-sized disc (radius rad) at (x, z), height y. Returns the deepest contact or null:
+   *  { o, nx, nz, depth } where (nx, nz) points from the obstacle to the kart and depth is the overlap to resolve. */
+  obstacleContact(x, z, rad, y = 0) {
+    let best = null;
+    for (const o of this.obstacles) {
+      if (y > o.top) continue;
+      const dx = x - o.x, dz = z - o.z;
+      if (Math.abs(dx) > o.R + rad || Math.abs(dz) > o.R + rad) continue;
+      let nx, nz, depth;
+      if (o.type === 'circle') {
+        const d = Math.hypot(dx, dz), min = o.r + rad;
+        if (d >= min) continue;
+        if (d > 1e-6) { nx = dx / d; nz = dz / d; } else { nx = 1; nz = 0; }
+        depth = min - d;
+      } else {
+        const u = dx * o.ax + dz * o.az, v = dx * o.bx + dz * o.bz;
+        const eu = u - clamp(u, -o.hw, o.hw), ev = v - clamp(v, -o.hd, o.hd), d = Math.hypot(eu, ev);
+        if (d >= rad) continue;
+        let nu, nv;
+        if (d > 1e-6) { nu = eu / d; nv = ev / d; depth = rad - d; }
+        else if (o.hw - Math.abs(u) < o.hd - Math.abs(v)) { nu = Math.sign(u) || 1; nv = 0; depth = o.hw - Math.abs(u) + rad; }   // centre inside: leave by the nearest face
+        else { nu = 0; nv = Math.sign(v) || 1; depth = o.hd - Math.abs(v) + rad; }
+        nx = nu * o.ax + nv * o.bx; nz = nu * o.az + nv * o.bz;
+      }
+      if (!best || depth > best.depth) best = { o, nx, nz, depth };
+    }
+    return best;
+  }
+
+  /** Hook for shots and rockets: the obstacle that covers the point (x, z) at height y, or null. */
+  blockedBy(x, z, y = 0) {
+    for (const o of this.obstacles) {
+      if (y > o.top) continue;
+      const dx = x - o.x, dz = z - o.z;
+      if (o.type === 'circle') { if (dx * dx + dz * dz < o.r * o.r) return o; }
+      else if (Math.abs(dx * o.ax + dz * o.az) <= o.hw && Math.abs(dx * o.bx + dz * o.bz) <= o.hd) return o;
+    }
+    return null;
   }
 
   _build() {

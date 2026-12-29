@@ -400,4 +400,350 @@ const skyport = {
   },
 };
 
-export const ARENA_THEMES = { crater, foundry, skyport };
+// ================================================================ COMBAT ARENAS
+// Cover visuals: one instanced group per variant. Each kind lists builders v[]; instance i uses v[i % n].
+// A builder returns geometry or { solid, glow }. Box cover is placed with ry = heading, circles get ry from yaw.
+function coverProps(ctx, obs, kinds) {
+  const m = mats(), groups = new Map();
+  obs.forEach((o, i) => {
+    const K = kinds[o.kind]; if (!K) return;
+    const v = i % K.v.length, key = o.kind + '|' + v;
+    if (!groups.has(key)) groups.set(key, { K, v, list: [] });
+    groups.get(key).list.push(o);
+  });
+  for (const { K, v, list } of groups.values()) {
+    const g = K.v[v](), yaw = K.yaw || ((o) => (o.type === 'box' ? o.h : 0));
+    const mx = list.map((o) => M(o.x, ctx.heightAt(o.x, o.z), o.z, yaw(o)));
+    if (g.solid) { ctx.inst(g.solid, m.vc, mx, { cast: true }); ctx.inst(g.glow, m.glow, mx); }
+    else ctx.inst(g, m.vc, mx, { cast: true });
+  }
+}
+// Lathe-built stepped stands (double-sided, vertex-coloured by tier).
+function latheStands(ctx, R0, dr, dy, tiers, seats) {
+  const pts = [new THREE.Vector2(R0, 0)];
+  for (let k = 0; k < tiers; k++) { pts.push(new THREE.Vector2(R0 + k * dr, (k + 1) * dy), new THREE.Vector2(R0 + (k + 1) * dr, (k + 1) * dy)); }
+  pts.push(new THREE.Vector2(R0 + tiers * dr, 0));
+  const b = new GeoBuilder();
+  b.add(new THREE.LatheGeometry(pts, 96), (x, y) => {
+    const t = Math.min(tiers - 1, Math.floor(y / dy)), frac = (y % dy) / dy;
+    return frac < 0.3 ? '#5c5249' : seats[t % seats.length];
+  }, { pos: [0, -0.2, 0] });
+  const mesh = new THREE.Mesh(b.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
+  mesh.receiveShadow = true; ctx.group.add(mesh);
+  // crowd: small coloured figures on each tread (one instanced draw)
+  const figs = [], cols = [], pal = ['#e8453c', '#f4f1ea', '#2d6fb8', '#f2c94c', '#3aa76d', '#8a3fb0'];
+  for (let k = 0; k < tiers; k++) {
+    const r = R0 + (k + 0.5) * dr, y = (k + 1) * dy + 0.45;
+    for (let a = 0; a < 230; a++) {
+      if (ctx.rnd() < 0.7) continue;
+      const ang = (a / 230) * PI * 2 + ctx.rnd() * 0.02;
+      figs.push(M(Math.cos(ang) * r, y, Math.sin(ang) * r, -ang)); cols.push(col(pal[Math.floor(ctx.rnd() * pal.length)]));
+    }
+  }
+  ctx.inst(new THREE.BoxGeometry(0.7, 0.9, 0.55), new THREE.MeshStandardMaterial({ roughness: 0.85 }), figs, { colors: cols });
+}
+
+// ---------------------------------------------------------------- COLOSSEUM
+const colosseum = {
+  light: { sun: '#ffd49a', sunInt: 2.7, sunDir: [0.5, 0.32, 0.72], hemiSky: '#9fb8e0', hemiGround: '#b08a5a', hemiInt: 1.05, fog: '#e8c59a', fogNear: 240, fogFar: 1300, exposure: 1.05 },
+  terrain: {
+    ramp: 40,
+    height: (x, z) => -0.08 + 0.9 * smoothstep(240, 420, Math.hypot(x, z)) * fbm(x / 90, z / 90, 3),
+    color: (c, y, d, x, z) => {
+      if (d < 65) noiseColor(c, '#d9b47a', '#e6c891', fbm(x / 22, z / 22, 3));   // sand pit
+      else if (Math.hypot(x, z) < 250) noiseColor(c, '#a48a68', '#bca07c', fbm(x / 30, z / 30, 3));   // plaza
+      else noiseColor(c, '#8f7b62', '#a6906f', fbm(x / 50, z / 50, 3));
+    },
+    rough: 0.95,
+  },
+  road: { base: '#d2a86c', line: '#fff2d6', rough: 0.95, env: 0.2 },
+  shoulder: (c, i, o) => { noiseColor(c, '#b8966a', '#cfae80', noise2(i * 0.3, Math.abs(o) * 0.4)); },
+  wall: {
+    rough: 0.9, jitter: 0, stride: 1,
+    profile: [[0, 0], [0, 1.5], [0.9, 1.5], [0.9, 0]],
+    color: (s, j, y) => { if (y > 1.45) return '#f1e6cf'; return Math.floor(s / 5) % 2 ? '#b8452a' : '#e9dcc4'; },
+  },
+  water: null, weather: null,
+  scenery(ctx) {
+    const m = mats(), rnd = ctx.rnd;
+    horizonRing(ctx, { color: '#c28a5a', top: '#f0c08a', h0: 40, h1: 110, seed: 41 });
+    latheStands(ctx, 258, 7, 3.6, 6, ['#b5503a', '#3d7fb0', '#d9c7a4', '#b5503a', '#8f5a44', '#e9dcc4']);
+    // colonnade on the outside of the stands
+    const cols = []; for (let k = 0; k < 48; k++) { const a = (k / 48) * PI * 2, x = Math.cos(a) * 318, z = Math.sin(a) * 318; cols.push(M(x, ctx.heightAt(x, z), z, -a)); }
+    ctx.inst(A.colonnadeColumn(), m.vc, cols, { cast: false });
+    glowPts(ctx, cols.map((q) => [q.elements[12], 14.6, q.elements[14]]), { color: '#ffb55a', size: 40, opacity: 0.55 });
+    // central monument in the pit
+    ctx.inst(A.plinthObelisk(), m.vc, [M(0, -0.08, 0)], { cast: true });
+    // dust in the low sun
+    const dn = 120, dp = new Float32Array(dn * 3);
+    for (let k = 0; k < dn; k++) { const a = rnd() * PI * 2, r = Math.sqrt(rnd()) * 260; dp[k * 3] = Math.cos(a) * r; dp[k * 3 + 1] = 2 + rnd() * 16; dp[k * 3 + 2] = Math.sin(a) * r; }
+    const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
+    const dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: glowTex('#ffe0b0', 32), size: 3, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    dust.frustumCulled = false; ctx.group.add(dust);
+  },
+  obstacles(ctx, obs) {
+    coverProps(ctx, obs, {
+      pillar: { v: [() => A.ruinPillar(1), () => A.ruinPillar(2)] },
+      rubble: { v: [() => A.rubbleWall(1), () => A.rubbleWall(2)] },
+    });
+  },
+};
+
+// ---------------------------------------------------------------- JUNKYARD
+const junkyard = {
+  light: { sun: '#ffb36a', sunInt: 2.8, sunDir: [-0.7, 0.2, 0.45], hemiSky: '#8a7e78', hemiGround: '#4a3c32', hemiInt: 1.35, fog: '#7a6252', fogNear: 320, fogFar: 1300, exposure: 1.22 },
+  terrain: {
+    ramp: 40,
+    height: (x, z) => -0.08 + smoothstep(270, 360, Math.hypot(x, z)) * (3 + 6 * fbm(x / 70, z / 70, 3)) + 0.5 * fbm(x / 40, z / 40, 2),
+    color: (c, y, d, x, z) => {
+      if (d < 62) noiseColor(c, '#4a4541', '#5a524a', fbm(x / 20, z / 20, 3));      // asphalt
+      else if (Math.hypot(x, z) < 262) noiseColor(c, '#6a5240', '#7d6247', fbm(x / 25, z / 25, 3));   // dirt
+      else noiseColor(c, '#5e4a36', '#6f5a42', fbm(x / 45, z / 45, 3));
+    },
+    rough: 1,
+  },
+  road: { base: '#3d3a38', line: '#f2c14e', rough: 0.9, env: 0.3 },
+  shoulder: (c, i, o) => { noiseColor(c, '#6d5c4a', '#80705a', noise2(i * 0.3, Math.abs(o) * 0.4)); },
+  wall: {
+    rough: 0.85, jitter: 0.3, stride: 1,
+    profile: [[0, 0], [0, 1.4], [0.7, 1.4], [0.7, 0]],
+    color: (s, j, y) => { if (y > 1.3) return '#2a2a2e'; return Math.floor(s / 4) % 2 ? '#e6a53a' : '#1d1d20'; },
+  },
+  water: null, weather: null,
+  scenery(ctx) {
+    const m = mats(), { track } = ctx, rnd = ctx.rnd, W = track.W, gap = track.wallGap;
+    horizonRing(ctx, { color: '#6d5a6a', top: '#c08a6a', h0: 35, h1: 120, seed: 51 });
+    const outer = (off) => (i) => -innerSide(track, i) * (W[i] / 2 + gap + off);
+    // gantry cranes in the crusher yard (inside the loop, out of play)
+    const cr = A.craneTower();
+    const cp = [[-62, -96, 0.3], [62, -96, -0.4], [-62, 96, 2.8], [62, 96, 3.4]].map(([x, z, a]) => M(x, ctx.heightAt(x, z), z, a));
+    ctx.inst(cr.solid, m.vc, cp, { cast: true }); ctx.inst(cr.glow, m.glow, cp);
+    glowPts(ctx, cp.map((q) => [q.elements[12], 42.4, q.elements[14]]), { color: '#ff4a3a', size: 26, opacity: 0.8 });
+    // wrecks and tyre piles stacked outside the walls
+    const wr = ringAt(ctx, 36, outer(8)).filter((p) => p.r < 0.6);
+    [1, 2, 3].forEach((k) => ctx.inst(A.crushedCar(k), m.vc, wr.filter((_, i) => i % 3 === k - 1).map((p) => M(p.x, p.y + 0.01, p.z, p.h)), { cast: false }));
+    const ty = ringAt(ctx, 30, outer(4)).filter((p) => p.r < 0.5);
+    ctx.inst(A.tyrePile(), m.vc, ty.map((p) => M(p.x, p.y, p.z, p.r * 6)), { cast: false });
+    ctx.inst(A.junk(4), m.vc, polar(ctx, 30, 300, 430, { clear: 10 }).map((p) => M(p.x, p.y, p.z, p.r * 6)), { cast: false });
+    // sodium lamps along the outside of the walls
+    const sl = P.streetlight(), lamps = ringAt(ctx, 60, outer(3));
+    ctx.inst(sl.solid, m.vc, lamps.map((p) => M(p.x, p.y, p.z, p.h)), { cast: false });
+    ctx.inst(sl.glow, m.glow, lamps.map((p) => M(p.x, p.y, p.z, p.h)));
+    // smoke from the crusher
+    const sm = []; for (let k = 0; k < 60; k++) sm.push([(rnd() - 0.5) * 120, 10 + rnd() * 50, (rnd() - 0.5) * 120]);
+    glowPts(ctx, sm, { color: '#9c8f86', size: 40, opacity: 0.18 });
+  },
+  obstacles(ctx, obs) {
+    coverProps(ctx, obs, {
+      car: { v: [() => A.crushedCar(1), () => A.crushedCar(2), () => A.crushedCar(3)] },
+      tyres: { v: [() => A.tyrePile()] },
+    });
+  },
+};
+
+// ---------------------------------------------------------------- ORBITAL DOCK
+// Station deck (rounded rectangle) with a glass-like window in the middle: the floor drops away to a planet far below.
+const orbital = {
+  light: { sun: '#fff4e0', sunInt: 2.6, sunDir: [0.8, 0.25, -0.4], hemiSky: '#5a7ab4', hemiGround: '#1a2440', hemiInt: 1.05, fog: '#0c1830', fogNear: 520, fogFar: 1700, exposure: 1.18 },
+  terrain: {
+    ramp: 40,
+    height: () => -240,   // the deck ends in a drop to the planet below; the window and the outside are the same void
+    color: (c, y, d, x, z) => {
+      if (d < 53) noiseColor(c, '#2c3550', '#343f5e', fbm(x / 14, z / 14, 2));   // deck
+      else if (d < 74) noiseColor(c, '#3a4560', '#46506e', fbm(x / 14, z / 14, 2));   // ledge
+      else noiseColor(c, '#3d8ee0', '#56c8b0', fbm(x / 60, z / 60, 3));              // planet surface
+    },
+    rough: 0.5,
+  },
+  road: { base: '#2a3346', line: '#5fd8ff', rough: 0.5, metal: 0.4, env: 1.0 },
+  shoulder: (c, i, o) => { noiseColor(c, '#3a4560', '#46506e', noise2(i * 0.3, Math.abs(o) * 0.4)); },
+  wall: {
+    rough: 0.45, jitter: 0, stride: 1,
+    profile: [[0, 0], [0, 1.2], [0.5, 1.2], [0.5, 0]],
+    color: (s, j, y) => { if (y > 1.1) return '#5fd8ff'; return '#e8edf5'; },
+  },
+  water: null, weather: null,
+  scenery(ctx) {
+    const m = mats(), rnd = ctx.rnd;
+    // planet far below the deck, and solar arrays and antennae hanging in space above it
+    const pl = A.planetBall();
+    ctx.inst(pl, m.vc, [M(0, -1350, 0)], { cast: false });
+    const sa = []; for (let k = 0; k < 14; k++) { const a = rnd() * PI * 2, r = 270 + rnd() * 160; sa.push(M(Math.cos(a) * r, 30 + rnd() * 35, Math.sin(a) * r, -a)); }
+    ctx.inst(new THREE.BoxGeometry(42, 0.4, 14), new THREE.MeshStandardMaterial({ color: '#1f3f78', roughness: 0.3, metalness: 0.6, envMapIntensity: 1.5 }), sa, { cast: false });
+    ctx.inst(new THREE.BoxGeometry(0.5, 6, 0.5), m.vc, sa.map((q) => M(q.elements[12], q.elements[13] - 3.5, q.elements[14], 0)), { cast: false });
+    // rim lights along the deck edge
+    const rim = ctx.along(60, { out: 1.2, jitter: 0, sides: [-1, 1] });
+    glowPts(ctx, rim.map((p) => [p.x, 0.8, p.z]), { color: '#5fd8ff', size: 16, opacity: 0.8 });
+    const ptsFlat = ctx.along(20, { out: -6, jitter: 0, sides: [-1, 1] }).map((p) => [p.x, 0.4, p.z]);
+    glowPts(ctx, ptsFlat, { color: '#fff4e0', size: 24, opacity: 0.5 });
+  },
+  obstacles(ctx, obs) {
+    coverProps(ctx, obs, {
+      pylon: { v: [() => A.dockPylon()] },
+      crate: { v: [() => A.shuttleCrate()] },
+    });
+  },
+};
+
+// ---------------------------------------------------------------- FROZEN LAKE
+const frozenlake = {
+  light: { sun: '#dce9ff', sunInt: 2.2, sunDir: [-0.5, 0.45, 0.6], hemiSky: '#b8d4f2', hemiGround: '#d8e8f4', hemiInt: 1.3, fog: '#dfeeff', fogNear: 260, fogFar: 1400, exposure: 1.1 },
+  terrain: {
+    ramp: 40,
+    height: (x, z, d) => {
+      const r = Math.hypot(x, z);
+      const island = 2.6 + 0.9 * fbm(x / 40, z / 40, 3);
+      const shore = 0.3 + 2.5 * smoothstep(280, 420, r) * (0.6 + fbm(x / 80, z / 80, 3));
+      return r < 92 ? island : lerp(island, shore, smoothstep(92, 120, r));
+    },
+    color: (c, y, d, x, z) => {
+      const r = Math.hypot(x, z);
+      if (d < 67) {
+        const crack = Math.abs(Math.sin((x + z) * 0.09 + fbm(x / 30, z / 30, 3) * 9));
+        noiseColor(c, '#9fd6ee', '#c6ecfa', fbm(x / 16, z / 16, 3));
+        if (crack < 0.035) c.lerp(col('#5f9fc4'), 0.7);
+      } else if (r < 110) noiseColor(c, '#f0f7ff', '#ffffff', fbm(x / 20, z / 20, 3));   // snow on the island
+      else noiseColor(c, '#e4f0fa', '#f6fbff', fbm(x / 45, z / 45, 3));
+    },
+    rough: 0.9,
+  },
+  road: { base: '#9fd6ee', line: '#ffffff', rough: 0.15, metal: 0.1, env: 1.2 },
+  shoulder: (c, i, o) => { noiseColor(c, '#e4f4fc', '#ffffff', noise2(i * 0.3, Math.abs(o) * 0.4)); },
+  wall: {
+    rough: 0.3, jitter: 0.2, stride: 1,
+    profile: [[0, 0], [0, 1.5], [0.6, 1.5], [0.6, 0]],
+    color: (s, j, y) => { if (y > 1.4) return '#ffffff'; return '#bfeaff'; },
+  },
+  water: null, weather: 'snow',
+  scenery(ctx) {
+    const m = mats(), { track } = ctx;
+    horizonRing(ctx, { color: '#b9d5f2', top: '#f4fbff', h0: 60, h1: 200, seed: 61 });
+    ctx.inst(P.pine({ snow: 0.6 }), m.vc, ctx.scatter(90, { min: 60, max: 360, minGap: 24, minY: 1.0 }).map((p) => M(p.x, p.y, p.z, p.r * 6, 0.9 + p.r * 0.8)), { cast: true });
+    ctx.inst(P.iceSpire(), m.vc, ctx.scatter(30, { min: 80, max: 380, minGap: 40, minY: 1.0 }).map((p) => M(p.x, p.y, p.z, p.r * 6, 0.8 + p.r * 1.2)), { cast: false });
+    const cab = P.cabin();
+    const cabAt = [M(14, ctx.heightAt(14, 0) - 0.2, 0, 0.5)];
+    ctx.inst(cab.solid, m.vc, cabAt, { cast: true }); ctx.inst(cab.glow, m.glow, cabAt);
+    ctx.inst(P.snowman(), m.vc, [M(-22, ctx.heightAt(-22, 8), 8, 0.4), M(-30, ctx.heightAt(-30, -4), -4, 2.1)], { cast: false });
+  },
+  obstacles(ctx, obs) {
+    coverProps(ctx, obs, {
+      icePillar: { v: [() => A.iceCrystal(1), () => A.iceCrystal(2)] },
+      boulder: { v: [() => A.iceBoulder(1), () => A.iceBoulder(2)] },
+    });
+  },
+};
+
+// ---------------------------------------------------------------- PIRATE COVE
+// Sand spit around a lagoon, with a wrecked galleon and boats. Water is the lagoon and the sea beyond the beach.
+const pirate = {
+  light: { sun: '#ffd6a0', sunInt: 2.8, sunDir: [0.6, 0.32, 0.55], hemiSky: '#8fc2ea', hemiGround: '#7a9aa0', hemiInt: 1.05, fog: '#e8d6b4', fogNear: 260, fogFar: 1500, exposure: 1.0 },
+  terrain: {
+    ramp: 40,
+    height: (x, z) => {
+      const r = Math.hypot(x, z), land = 0.9 + 0.8 * fbm(x / 50, z / 50, 3);
+      return lerp(lerp(-4.5, land, smoothstep(120, 150, r)), -4, smoothstep(290, 330, r));
+    },
+    color: (c, y, d, x, z) => {
+      const r = Math.hypot(x, z);
+      if (r < 125) noiseColor(c, '#2b6e80', '#3c8090', fbm(x / 20, z / 20, 3));   // lagoon floor
+      else if (d < 62) noiseColor(c, '#e4c48e', '#d4b07a', fbm(x / 18, z / 18, 3));   // sand deck
+      else if (r < 300) noiseColor(c, '#e0c08a', '#ecd0a0', fbm(x / 40, z / 40, 3));   // beach
+      else noiseColor(c, '#2a6a90', '#2f7aa0', fbm(x / 60, z / 60, 3));                // sea
+    },
+    rough: 0.9,
+  },
+  road: { base: '#c9ad7c', line: '#fff3d0', rough: 0.85, env: 0.4 },
+  shoulder: (c, i, o) => { noiseColor(c, '#d8b884', '#e6c894', noise2(i * 0.3, Math.abs(o) * 0.4)); },
+  wall: {
+    rough: 0.9, jitter: 0.2, stride: 1,
+    profile: [[0, 0], [0, 1.3], [0.5, 1.3], [0.5, 0]],
+    color: (s, j, y) => { if (y > 1.2) return '#3a2818'; return Math.floor(s / 5) % 2 ? '#8a6238' : '#6b4a2b'; },
+  },
+  water: { level: -2.2, color: '#1d7aa8', opacity: 0.9 }, weather: null,
+  scenery(ctx) {
+    const m = mats(), { track } = ctx;
+    horizonRing(ctx, { color: '#78b4d6', top: '#b6d8ea', h0: 10, h1: 30, seed: 71 });
+    // boats moored in the lagoon and a wreck on the beach
+    ctx.inst(P.sailboat(), m.vc, [M(-40, -2.2, 20, 0.6, 2.2), M(38, -2.2, -30, 2.4, 2.2)], { cast: false });
+    ctx.inst(A.galleonWreck(), m.vc, [M(-268, ctx.heightAt(-268, 60), 60, 0.9)], { cast: true });
+    ctx.inst(P.palm(0), m.vc, ctx.scatter(60, { min: 20, max: 200, minGap: 14, minY: 0.3 }).map((p) => M(p.x, p.y, p.z, p.r * 6, 0.9 + p.r * 0.7)), { cast: true });
+    ctx.inst(P.tikiHut(), m.vc, ctx.scatter(4, { min: 60, max: 220, minGap: 60, minY: 0.3 }).map((p) => M(p.x, p.y, p.z, p.r * 6)), { cast: true });
+    ctx.inst(P.shrub(), m.vc, ctx.scatter(120, { min: 6, max: 200, minY: 0.3 }).map((p) => M(p.x, p.y, p.z, p.r * 6, 0.8 + p.r * 0.8)), { cast: false });
+    const lh = P.lighthouse();
+    ctx.inst(lh.solid, m.vc, [M(-300, ctx.heightAt(-300, -120), -120, 0, 1.2)], { cast: true });
+    ctx.inst(lh.glow, m.glow, [M(-300, ctx.heightAt(-300, -120), -120, 0, 1.2)]);
+  },
+  obstacles(ctx, obs) {
+    coverProps(ctx, obs, {
+      crate: { v: [() => A.cargoCrate(1), () => A.cargoCrate(2)] },
+      barrel: { v: [() => A.powderBarrel()] },
+    });
+  },
+};
+
+// ---------------------------------------------------------------- REACTOR CORE
+// Steel deck around a glowing pit with a reactor core in the middle.
+const reactor = {
+  light: { sun: '#ff8a4a', sunInt: 1.0, sunDir: [0.2, 1, 0.1], hemiSky: '#5a2a26', hemiGround: '#2a1412', hemiInt: 1.35, fog: '#2a1012', fogNear: 280, fogFar: 950, exposure: 1.3 },
+  terrain: {
+    ramp: 40,
+    height: (x, z) => lerp(-9, 0.02, smoothstep(96, 120, Math.hypot(x, z))),
+    color: (c, y, d, x, z) => {
+      const r = Math.hypot(x, z);
+      if (r < 100) noiseColor(c, '#c8320f', '#ff7a1a', fbm(x / 14, z / 14, 3));   // molten pit
+      else if (d < 62) noiseColor(c, '#3a3f48', '#444b55', fbm(x / 20, z / 20, 3));   // deck
+      else noiseColor(c, '#55565a', '#666669', fbm(x / 40, z / 40, 3));
+    },
+    rough: 0.7,
+  },
+  road: { base: '#2b2e33', line: '#ffb020', rough: 0.55, metal: 0.3, env: 0.8 },
+  shoulder: (c, i, o) => { noiseColor(c, '#4a4f58', '#5a606a', noise2(i * 0.3, Math.abs(o) * 0.4)); },
+  wall: {
+    rough: 0.6, jitter: 0, stride: 1,
+    profile: [[0, 0], [0, 1.3], [0.5, 1.3], [0.5, 0]],
+    color: (s, j, y) => { if (y > 1.2) return '#ff7a1a'; return Math.floor(s / 6) % 2 ? '#ffc230' : '#1a1c20'; },
+  },
+  water: null, weather: null,
+  scenery(ctx) {
+    const m = mats(), { track } = ctx;
+    horizonRing(ctx, { color: '#2a1416', top: '#5a2418', h0: 30, h1: 110, seed: 81 });
+    // glowing pit: a molten disc plus the reactor core standing in it
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(100, 48).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: glowTex('#ff8a2a', 256), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    disc.position.y = -8.6; ctx.group.add(disc);
+    ctx.inst(new THREE.CylinderGeometry(9, 9.5, 9, 28).translate(0, -4.5, 0), m.vc, [M(0, 0, 0)], { cast: true });
+    const top = new THREE.Mesh(new THREE.CircleGeometry(8.6, 28).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: '#ffb040', fog: false }));
+    top.position.y = 0.1; ctx.group.add(top);
+    glowPts(ctx, [[0, 4, 0]], { color: '#ffa040', size: 180, opacity: 0.6 });
+    // cooling towers around the outside, pipes along the wall, stacks in the corners
+    const ct = [0, 1, 2, 3, 4, 5].map((k) => { const a = (k / 6) * PI * 2 + 0.5, x = Math.cos(a) * 292, z = Math.sin(a) * 292; return M(x, ctx.heightAt(x, z), z); });
+    ctx.inst(A.coolingTower(), m.vc, ct, { cast: true });
+    glowPts(ctx, ct.map((q) => [q.elements[12], 53, q.elements[14]]), { color: '#ff5030', size: 30, opacity: 0.8 });
+    const pipes = A.pipeRun(12);
+    const outer = (off) => (i) => -innerSide(track, i) * (track.W[i] / 2 + track.wallGap + off);
+    ctx.inst(pipes, m.vc, ringAt(ctx, 12, outer(6)).map((p) => M(p.x, p.y, p.z, p.h - PI / 2)), { cast: false });
+    const sk = A.smokestack();
+    const sp = [[-250, -250], [250, 250], [-250, 250], [250, -250]].filter(([x, z]) => freeAt(ctx, x, z, 8));
+    ctx.inst(sk.solid, m.vc, sp.map(([x, z]) => M(x, ctx.heightAt(x, z), z)), { cast: true });
+    ctx.inst(sk.glow, m.glow, sp.map(([x, z]) => M(x, ctx.heightAt(x, z), z)));
+    const dr = polar(ctx, 40, 300, 440, { clear: 12 });
+    ctx.inst(P.containers(2, 2, 2), m.vc, dr.map((p) => M(p.x, p.y, p.z, p.r * 6)), { cast: false });
+    // warning lights around the pit rim
+    glowPts(ctx, ringAt(ctx, 40, (i) => innerSide(track, i) * (track.W[i] / 2 + track.wallGap + 1)).map((p) => [p.x, 1.6, p.z]), { color: '#ff3a1a', size: 18, opacity: 0.8 });
+  },
+  obstacles(ctx, obs) {
+    const sol = [() => A.coolantTank()];
+    coverProps(ctx, obs, {
+      tank: { v: sol },
+      console: { v: [() => A.consoleUnit()] },
+    });
+  },
+};
+
+// Cover for the existing arenas (retrofit: same collision data as tracks.js, visuals built to match it).
+crater.obstacles = (ctx, obs) => coverProps(ctx, obs, { wreck: { v: [() => A.wreck(1), () => A.wreck(2), () => A.wreck(3)], yaw: (o) => o.h - PI / 2 } });
+foundry.obstacles = (ctx, obs) => coverProps(ctx, obs, {
+  column: { v: [() => A.steelColumn()] },
+  ladle: { v: [() => A.ladle()] },
+});
+
+export const ARENA_THEMES = { crater, foundry, skyport, colosseum, junkyard, orbital, frozenlake, pirate, reactor };

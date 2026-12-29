@@ -1,4 +1,5 @@
 // Slipstream audio v3: everything is generated at runtime (no sample files, no downloads).
+import { WEAPONS } from './core/combat.js';   // shot sounds are keyed by weapon id (p.wpn is the weapon index)
 //
 //  * Engine: cycle-accurate looping buffers rendered in JS at boot (firing-order pulse train -> exhaust resonators ->
 //    intake noise). 4 rpm layers x on/off-throttle, crossfaded by rpm/load and pitched with playbackRate. Rev limiter,
@@ -554,10 +555,26 @@ export class Audio {
         this.duckMusic(0.2, 0.7);
         this.noise(0.8, { gain: 0.3 * v, f0: 500, f1: 5200, q: 0.7, attack: 0.06 }); this.tone(180, 0.6, { type: 'sawtooth', gain: 0.1 * v, slide: 700, filter: { type: 'lowpass', f: 1500, q: 1 } });
         this.tone(1200, 0.35, { type: 'sine', gain: 0.06 * v, slide: 1800, when: 0.05 }); this.thump(55, 0.25, 0.25 * v); break;
-      case 'shoot': { const g = (p.gain ?? 1) * v;
-        if (p.wpn === 0) { this.noise(0.06, { gain: 0.16 * g, f0: 3800, f1: 900, q: 0.8, type: 'bandpass' }); this.thump(110, 0.05, 0.14 * g, 0.01); }
-        else if (p.wpn === 1) { this.noise(0.22, { gain: 0.34 * g, f0: 2600, f1: 220, q: 0.6 }); this.thump(70, 0.22, 0.42 * g, 0.02); }
-        else { this.noise(0.5, { gain: 0.3 * g, f0: 5200, f1: 300, q: 0.5 }); this.tone(1900, 0.09, { type: 'square', gain: 0.07 * g, slide: -1500 }); this.thump(55, 0.35, 0.4 * g, 0.03); }
+      case 'shoot': { const g = (p.gain ?? 1) * v, id = WEAPONS[p.wpn]?.id ?? 'gatling', now = this.t();
+        // rapid weapons would stack sounds every frame: enforce a minimum gap per weapon
+        const gap = { flame: 0.05, minigun: 0.03, tesla: 0.08 }[id] || 0;
+        this._shotT ||= {}; if (gap && now - (this._shotT[id] ?? -9) < gap) break; this._shotT[id] = now;
+        switch (id) {
+          case 'gatling': this.noise(0.06, { gain: 0.16 * g, f0: 3800, f1: 900, q: 0.8, type: 'bandpass' }); this.thump(110, 0.05, 0.14 * g, 0.01); break;
+          case 'shotgun': this.noise(0.22, { gain: 0.34 * g, f0: 2600, f1: 220, q: 0.6 }); this.thump(70, 0.22, 0.42 * g, 0.02); break;
+          case 'burst': [0, 0.075, 0.15].forEach((w) => this.noise(0.04, { gain: 0.2 * g, f0: 3200, f1: 800, q: 0.9, type: 'bandpass', when: w })); this.thump(120, 0.08, 0.2 * g, 0); break;
+          case 'minigun': this.noise(0.03, { gain: 0.13 * g, f0: 3800, f1: 1400, q: 1.2, type: 'bandpass' }); this.thump(85, 0.05, 0.16 * g, 0.005); break;
+          case 'plasma': this.tone(700, 0.22, { type: 'sine', gain: 0.12 * g, slide: 500 }); this.tone(1400, 0.12, { type: 'triangle', gain: 0.05 * g, slide: -600, when: 0.02 }); this.noise(0.18, { gain: 0.07 * g, f0: 4000, f1: 1500, type: 'bandpass', q: 2 }); break;
+          case 'railgun': this.tone(2200, 0.35, { type: 'sawtooth', gain: 0.07 * g, slide: -1800, filter: { type: 'lowpass', f: 4000 } }); this.noise(0.6, { gain: 0.25 * g, f0: 6000, f1: 250, q: 0.4 }); this.thump(45, 0.5, 0.42 * g, 0.02); this.bell(3000, 0.3, 0.05 * g, 0.02); break;
+          case 'flame': this.noise(0.4, { gain: 0.14 * g, f0: 1400, f1: 350, q: 0.7, type: 'bandpass' }); this.tone(150, 0.2, { type: 'sawtooth', gain: 0.05 * g, slide: -40, filter: { type: 'lowpass', f: 600 } }); break;
+          case 'grenade': this.thump(70, 0.22, 0.3 * g, 0); this.tone(330, 0.1, { type: 'square', gain: 0.06 * g, slide: -160 }); this.noise(0.12, { gain: 0.08 * g, f0: 1800, f1: 400 }); break;
+          case 'mine': this.tone(520, 0.07, { type: 'square', gain: 0.08 * g, slide: 180 }); this.noise(0.05, { gain: 0.12 * g, f0: 3000, f1: 800, q: 2 }); break;
+          case 'missile': this.noise(0.45, { gain: 0.14 * g, f0: 600, f1: 3600, q: 0.7, attack: 0.03 }); this.tone(520, 0.4, { type: 'square', gain: 0.04 * g, slide: 900, filter: { type: 'bandpass', f: 1500, q: 1.5 } }); break;
+          case 'tesla': for (let i = 0; i < 5; i++) this.noise(0.03, { gain: 0.12 * g, f0: 4000, f1: 2000, type: 'highpass', when: i * 0.02 }); this.tone(1800, 0.1, { type: 'square', gain: 0.03 * g, slide: -900, when: 0.01 }); break;
+          case 'shock': this.thump(38, 0.45, 0.46 * g, 0.02); this.noise(0.35, { gain: 0.2 * g, f0: 1800, f1: 200, q: 0.6 }); this.tone(220, 0.22, { type: 'square', gain: 0.05 * g, slide: -120, filter: { type: 'lowpass', f: 1200 } }); break;
+          case 'disc': this.tone(1100, 0.35, { type: 'triangle', gain: 0.08 * g, slide: -350 }); this.noise(0.3, { gain: 0.1 * g, f0: 2400, f1: 900, type: 'bandpass', q: 1.5, attack: 0.05 }); break;
+          default: this.noise(0.5, { gain: 0.3 * g, f0: 5200, f1: 300, q: 0.5 }); this.tone(1900, 0.09, { type: 'square', gain: 0.07 * g, slide: -1500 }); this.thump(55, 0.35, 0.4 * g, 0.03); break;   // rocket, sniper
+        }
         break; }
       case 'rocket': this.noise(1.0, { gain: 0.34 * v, f0: 400, f1: 4800, q: 0.6, attack: 0.08 }); this.tone(120, 0.9, { type: 'sawtooth', gain: 0.12 * v, slide: 900, filter: { type: 'lowpass', f: 2000 } }); this.thump(50, 0.4, 0.35 * v, 0.05); break;
       case 'tier': {

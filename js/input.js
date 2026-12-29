@@ -1,9 +1,68 @@
 // Unified input: keyboard, gamepad, on-screen touch controls. Produces { steer, throttle, brake, drift, item, reset, look }.
 import { clamp, damp } from './core/util.js';
+import { store } from './store.js';
+
+// Default binds: action -> KeyboardEvent.code values, plus 'Mouse0' / 'Mouse1' / 'Mouse2' for mouse buttons.
+// Player overrides live in settings.binds (only changed actions are stored). An override replaces that action's whole list; [] means unbound.
+export const DEFAULT_BINDS = {
+  accel: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
+  drift: ['Space'], item: ['KeyE', 'ShiftLeft', 'ShiftRight', 'KeyF'], look: ['KeyC', 'KeyB'], jump: ['KeyJ', 'KeyN'],
+  shiftUp: ['KeyX', 'BracketRight'], shiftDown: ['KeyZ', 'KeyQ', 'BracketLeft'], reset: ['KeyR'], pause: ['Escape', 'KeyP'], camera: ['KeyV'],
+  fire: ['Mouse0', 'KeyF'], zoom: ['Mouse2', 'KeyG'], weaponNext: ['KeyE'], weaponPrev: ['KeyQ'],
+  weapon1: ['Digit1'], weapon2: ['Digit2'], weapon3: ['Digit3'], weapon4: ['Digit4'], weapon5: ['Digit5'],
+  weapon6: ['Digit6'], weapon7: ['Digit7'], weapon8: ['Digit8'], weapon9: ['Digit9'],
+};
+// Label and order for the settings screen.
+export const BIND_ACTIONS = [
+  ['accel', 'Accelerate'], ['brake', 'Brake / reverse'], ['left', 'Steer left'], ['right', 'Steer right'], ['drift', 'Drift'],
+  ['item', 'Use item'], ['jump', 'Jump'], ['look', 'Look back'], ['shiftUp', 'Gear up (manual)'], ['shiftDown', 'Gear down (manual)'],
+  ['reset', 'Respawn'], ['pause', 'Pause'], ['camera', 'Camera'],
+  ['fire', 'Fire (combat)'], ['zoom', 'Zoom (combat)'], ['weaponNext', 'Next weapon'], ['weaponPrev', 'Previous weapon'],
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ['weapon' + n, 'Weapon ' + n]),
+];
+// Events that fire on a key press (not held), so mouse buttons are not offered for them.
+export const KEY_ONLY_ACTIONS = new Set(['pause', 'reset', 'camera']);
+const COMBAT_ACTIONS = ['fire', 'zoom', 'weaponNext', 'weaponPrev', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => 'weapon' + n)];
+const DEFAULT_PREVENT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const NO_PREVENT = new Set(['Tab', 'Enter', 'NumpadEnter', 'Escape', 'Backspace']);
+
+/** Merge stored overrides over the defaults. */
+export function effectiveBinds(overrides) {
+  const o = overrides && typeof overrides === 'object' ? overrides : {};
+  const out = {};
+  for (const a of Object.keys(DEFAULT_BINDS)) {
+    out[a] = Array.isArray(o[a]) ? o[a].filter((c) => typeof c === 'string' && c) : DEFAULT_BINDS[a].slice();
+  }
+  return out;
+}
+
+const CODE_LABELS = {
+  Space: 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc', Backspace: 'Backspace', Enter: 'Enter',
+  Tab: 'Tab', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt',
+  MetaLeft: 'Meta', MetaRight: 'Meta', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.',
+  Slash: '/', Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`', CapsLock: 'Caps', Mouse0: 'LMB', Mouse1: 'MMB', Mouse2: 'RMB',
+};
+/** Short player-facing label for a key code or mouse button string. */
+export function codeName(code) {
+  if (CODE_LABELS[code]) return CODE_LABELS[code];
+  let m;
+  if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
+  if ((m = /^Digit(\d)$/.exec(code))) return m[1];
+  if ((m = /^Numpad(\d)$/.exec(code))) return 'Num ' + m[1];
+  if ((m = /^Mouse(\d+)$/.exec(code))) return 'Mouse ' + (+m[1] + 1);
+  return code;
+}
+const namesOf = (codes) => [...new Set(codes.map(codeName))].join(' / ') || 'unbound';
+/** The player's current key(s) for an action, e.g. "W / ↑". */
+export function keyName(action) {
+  return namesOf(effectiveBinds(store.profile?.settings?.binds)[action] || []);
+}
 
 export class Input {
   constructor() {
     this.keys = new Set();
+    this.mouseSet = new Set();   // mouse buttons currently held, as 'Mouse0' etc. (tracked outside combat too)
+    this.binds = effectiveBinds(null); this.boundCodes = new Set(); this._bp = undefined;
     this.touch = { fire: false, zoom: false, wnext: false, left: false, right: false, brake: false, drift: false, item: false, gas: false, jump: false, up: false, dn: false };
     this.wheelAngle = 0; this.wheelMax = 1.9; this.wheelHeld = false; this.gasV = 0; this.brakeV = 0; this.onscreen = false; this.scheme = 'buttons';
     this.state = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, reset: false, look: false, jump: false, gearUp: false, gearDn: false, manual: false, fire: false, zoom: false, wpnNext: false, wpnPrev: false, wpnSlot: -1 };
@@ -14,21 +73,29 @@ export class Input {
     this.padPrev = {};
     this.enabled = true; this.manual = false; this.padGear = { up: false, dn: false };
     this.touchAutoGas = true;
-    const norm = (e) => e.code;
     addEventListener('keydown', (e) => {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) e.preventDefault();
+      this.sync();
+      const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+      if (!inField && !NO_PREVENT.has(e.code) && (DEFAULT_PREVENT.has(e.code) || (this.boundCodes.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey))) e.preventDefault();
       if (e.repeat) return;
-      this.keys.add(norm(e)); this.device = 'keyboard';
+      this.keys.add(e.code); this.device = 'keyboard';
       this.emit('key', e.code);
-      if (e.code === 'Escape' || e.code === 'KeyP') this.emit('pause');
-      if (e.code === 'KeyR') { this.resetFlag = true; this.emit('reset'); }
+      if (this.binds.pause.includes(e.code)) this.emit('pause');
+      if (this.binds.reset.includes(e.code)) { this.resetFlag = true; this.emit('reset'); }
+      if (this.binds.camera.includes(e.code)) this.emit('camera');
     });
-    addEventListener('keyup', (e) => this.keys.delete(norm(e)));
-    addEventListener('blur', () => { this.keys.clear(); this.mouseBtn.l = this.mouseBtn.r = false; });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.mouseSet.clear(); this.mouseBtn.l = this.mouseBtn.r = false; });
     // combat: mouse aims (pointer lock), left = fire, right = zoom, wheel = weapon
     addEventListener('mousemove', (e) => { if (this.combat && document.pointerLockElement) { this.lookX += e.movementX * 0.0024 * this.sens; this.lookY += e.movementY * 0.0024 * this.sens; this.device = 'keyboard'; } });
-    addEventListener('mousedown', (e) => { if (!this.combat) return; if (e.target.closest && e.target.closest('#ui, #dock, [data-tc]')) return; if (e.button === 0) this.mouseBtn.l = true; if (e.button === 2) this.mouseBtn.r = true; if (!document.pointerLockElement && this.lockEl) { try { this.lockEl.requestPointerLock(); } catch {} } });
-    addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseBtn.l = false; if (e.button === 2) this.mouseBtn.r = false; });
+    addEventListener('mousedown', (e) => {
+      const ui = e.target.closest && e.target.closest('#ui, #dock, [data-tc]');
+      if (!ui) this.mouseSet.add('Mouse' + e.button);
+      if (!this.combat || ui) return;
+      if (e.button === 0) this.mouseBtn.l = true; if (e.button === 2) this.mouseBtn.r = true;
+      if (!document.pointerLockElement && this.lockEl) { try { this.lockEl.requestPointerLock(); } catch {} }
+    });
+    addEventListener('mouseup', (e) => { this.mouseSet.delete('Mouse' + e.button); if (e.button === 0) this.mouseBtn.l = false; if (e.button === 2) this.mouseBtn.r = false; });
     addEventListener('wheel', (e) => { if (this.combat && document.pointerLockElement) { this.wheelAcc = (this.wheelAcc || 0) + Math.sign(e.deltaY); } }, { passive: true });
     this.bindTouch();
     this.rumbleOn = true; this.navT = 0; this.navHeld = {}; this.navLast = 0;
@@ -40,6 +107,23 @@ export class Input {
   }
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); return () => (this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn)); }
   emit(ev, ...a) { (this.listeners[ev] || []).forEach((f) => f(...a)); }
+
+  /** Re-read binds when the stored profile changes (cheap: only rebuilds when the profile object is replaced). */
+  sync() {
+    const p = store.profile;
+    if (p === this._bp) return;
+    this._bp = p;
+    this.binds = effectiveBinds(p?.settings?.binds);
+    this.boundCodes = new Set(Object.values(this.binds).flat());
+  }
+  /** True when any of the action's keys (or mouse buttons) is held. `excl` is a Set of codes to ignore. */
+  down(action, excl) {
+    for (const c of this.binds[action] || []) {
+      if (excl && excl.has(c)) continue;
+      if (c.startsWith('Mouse') ? this.mouseSet.has(c) : this.keys.has(c)) return true;
+    }
+    return false;
+  }
 
   // On-screen controls (pointer events, so they work with touch and mouse): buttons, pedals and a steering wheel.
   bindTouch() {
@@ -98,27 +182,29 @@ export class Input {
   }
 
   poll(dt) {
-    const k = this.keys, s = this.state;
-    let steerT = (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0);
-    let thr = k.has('ArrowUp') || k.has('KeyW') ? 1 : 0;
-    let brk = k.has('ArrowDown') || k.has('KeyS') ? 1 : 0;
-    let drift = k.has('Space');
-    let item = k.has('KeyE') || k.has('ShiftLeft') || k.has('ShiftRight') || k.has('KeyF') || k.has('Enter') && false;
-    let look = k.has('KeyC') || k.has('KeyB');
-    let jump = k.has('KeyJ') || k.has('KeyN');
-    let gUp = k.has('KeyX') || k.has('BracketRight'), gDn = k.has('KeyZ') || k.has('KeyQ') || k.has('BracketLeft');
+    this.sync();
+    const s = this.state, d = (a) => this.down(a);
+    let steerT = (d('right') ? 1 : 0) - (d('left') ? 1 : 0);
+    let thr = d('accel') ? 1 : 0;
+    let brk = d('brake') ? 1 : 0;
+    let drift = d('drift');
+    let item = d('item');
+    let look = d('look');
+    let jump = d('jump');
+    let gUp = d('shiftUp'), gDn = d('shiftDown');
     let fire = false, zoom = false, wNext = false, wPrev = false, wSlot = -1;
-    if (this.combat) {   // combat keys: LMB/F fire, RMB/G zoom, 1-4 / E / Q / wheel weapons, Shift = item-less so it jumps
-      fire = this.mouseBtn.l || k.has('KeyF'); zoom = this.mouseBtn.r || k.has('KeyG');
-      wNext = k.has('KeyE') || (this.wheelAcc || 0) > 0; wPrev = k.has('KeyQ') || (this.wheelAcc || 0) < 0; this.wheelAcc = 0;
-      for (let i = 0; i < 4; i++) if (k.has('Digit' + (i + 1))) wSlot = i;
-      item = false; gDn = k.has('KeyZ'); jump = jump || k.has('ShiftLeft') || k.has('ShiftRight');
+    if (this.combat) {   // combat: fire / zoom / weapon keys (mouse buttons too); item is off and Shift also jumps
+      const claimed = new Set(COMBAT_ACTIONS.flatMap((a) => this.binds[a]));   // keys owned by combat, so they don't also shift gear
+      fire = d('fire'); zoom = d('zoom');
+      wNext = d('weaponNext') || (this.wheelAcc || 0) > 0; wPrev = d('weaponPrev') || (this.wheelAcc || 0) < 0; this.wheelAcc = 0;
+      for (let i = 0; i < 9; i++) if (d('weapon' + (i + 1))) wSlot = i;
+      item = false; gDn = this.down('shiftDown', claimed); jump = jump || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     }
     // keyboard steering ramps for finer control
     const rate = steerT === 0 ? 11 : 5.2;
     this.kbSteer += (steerT - this.kbSteer) * damp(rate, dt);
     let steer = Math.abs(this.kbSteer) < 0.01 ? 0 : this.kbSteer;
-    if (k.has('ArrowUp') || k.has('ArrowDown') || k.has('ArrowLeft') || k.has('ArrowRight') || k.has('KeyW') || k.has('KeyA') || k.has('KeyS') || k.has('KeyD')) this.device = 'keyboard';
+    if (d('accel') || d('brake') || d('left') || d('right')) this.device = 'keyboard';
 
     // gamepad (Xbox / standard mapping): left stick steers, RT gas, LT brake, RB drift, Y item, LB jump, View respawn
     const p = this.pad();
@@ -235,5 +321,6 @@ export class Input {
 export function keyHints(device) {
   if (device === 'touch') return { accel: 'the GAS pedal', steer: 'the wheel / arrow pads', brake: 'the BRAKE pedal', drift: 'DRIFT', item: 'ITEM', reset: 'Menu → Respawn', jump: 'JUMP', shiftUp: 'SHIFT+', shiftDn: 'SHIFT−' };
   if (device === 'gamepad') return { accel: 'RT', steer: 'Left stick', brake: 'LT', drift: 'RB', item: 'Y', reset: 'View', jump: 'LB', shiftUp: 'D-pad ↑', shiftDn: 'D-pad ↓' };
-  return { accel: 'W / ↑', steer: 'A D / ← →', brake: 'S / ↓', drift: 'Space', item: 'E / Shift', reset: 'R', jump: 'J', shiftUp: 'X', shiftDn: 'Z' };
+  const b = effectiveBinds(store.profile?.settings?.binds), n = (...as) => as.map((a) => namesOf(b[a])).join(' ');
+  return { accel: n('accel'), steer: n('left', 'right'), brake: n('brake'), drift: n('drift'), item: n('item'), reset: n('reset'), jump: n('jump'), shiftUp: n('shiftUp'), shiftDn: n('shiftDown') };
 }

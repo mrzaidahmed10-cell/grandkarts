@@ -790,3 +790,19 @@ body:has(#dock[data-mode=menu]:not([hidden])) .screen{padding-bottom:calc(74px +
   .cb-mode{padding:6px 10px}.cb-mode svg{width:24px;height:24px}
   .combat-setup .foot{padding:6px 10px}
 }
+
+/* Key binds (Settings → Controls) */
+.kbrow{flex-wrap:wrap;align-items:center;row-gap:8px}
+.kbrow .kb-l{flex:0 0 150px;min-width:0}
+.kbrow .kb-keys{flex:1 1 160px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:30px}
+.kbrow .opts{flex:0 0 auto;gap:6px}
+.kbrow .btn.sm{min-height:34px;padding:0 12px;font-size:12px}
+.kbrow.capturing{background:rgba(52,224,255,.07);border-radius:10px}
+.kb-wait{color:var(--cyan)}
+
+/* Weapons (15 guns): five-slot strip with overflow arrows, tier tags in the arsenal grid */
+.ch-wpn .wslots em.more{font:800 14px var(--disp);font-style:normal;opacity:.55;align-self:center}
+body.touchmode .ch-wpn .wslots{gap:3px}
+body.touchmode .ch-wpn .wslots span{width:24px;height:20px}
+.cb-weps{max-height:min(52vh,420px);overflow:auto;padding-right:6px;align-content:start}
+.cb-weps em.tier{display:block;font:800 10px var(--disp);font-style:normal;letter-spacing:.16em;color:var(--c);opacity:.9;margin:1px 0 2px}

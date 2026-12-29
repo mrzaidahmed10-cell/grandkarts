@@ -99,6 +99,13 @@ export const SKY_THEMES = {
   skyport: { top: '#2f7fd6', mid: '#8fc6ef', horizon: '#ffe1b0', ground: '#4a8fb0', sunDir: [-0.55, 0.35, 0.6], sunColor: '#ffd49a', cloud: 0.3, cloudLit: '#fff4e6', cloudDark: '#9fb5d0', stars: 0, aurora: 0, sunSize: 0.0007, moon: 0, haze: 0.6 },
   town: { top: '#3f86dc', mid: '#8fc3f0', horizon: '#f1f6ff', ground: '#8a8d94', sunDir: [0.42, 0.62, 0.55], sunColor: '#fff3d6', cloud: 0.38, cloudLit: '#ffffff', cloudDark: '#b9c8de', stars: 0, aurora: 0, sunSize: 0.0004, moon: 0, haze: 0.5 },
   city: { top: '#03061a', mid: '#141238', horizon: '#6b2a78', ground: '#0b0b1c', sunDir: [0, -0.5, 1], sunColor: '#000000', cloud: 0.25, cloudLit: '#6a4c9a', cloudDark: '#1a1636', stars: 0.9, aurora: 0, sunSize: 0, moon: 1, moonDir: [-0.45, 0.5, 0.74], haze: 0.7 },
+  // ---- combat arenas (keyed by track.def.look)
+  colosseum: { top: '#3d62b4', mid: '#f0b47a', horizon: '#ffdca6', ground: '#c99a64', sunDir: [0.5, 0.3, 0.72], sunColor: '#ffe2a2', cloud: 0.18, cloudLit: '#fff0d6', cloudDark: '#9a8ab4', stars: 0, aurora: 0, sunSize: 0.0009, moon: 0, haze: 0.25 },
+  junkyard: { top: '#2a2d36', mid: '#5b5350', horizon: '#c8875a', ground: '#4a4038', sunDir: [-0.7, 0.16, 0.45], sunColor: '#ffb070', cloud: 0.55, cloudLit: '#d89a70', cloudDark: '#3a3438', stars: 0.05, aurora: 0, sunSize: 0.0005, moon: 0, haze: 0.4 },
+  orbital: { top: '#02040c', mid: '#0b1430', horizon: '#243a6e', ground: '#060812', sunDir: [0.8, 0.25, -0.4], sunColor: '#fff4e0', cloud: 0, cloudLit: '#202a40', cloudDark: '#101828', stars: 1, aurora: 0, sunSize: 0.00035, moon: 0, haze: 0.05 },
+  frozenlake: { top: '#0b1f55', mid: '#3a66ae', horizon: '#d2ecff', ground: '#e6f4ff', sunDir: [-0.5, 0.2, 0.6], sunColor: '#cfe8ff', cloud: 0.3, cloudLit: '#f4fbff', cloudDark: '#7f9cc8', stars: 0.6, aurora: 0.7, sunSize: 0.0003, moon: 0, haze: 0.2 },
+  pirate: { top: '#2a86dc', mid: '#86c8f2', horizon: '#ffe0b0', ground: '#2e9ab8', sunDir: [0.6, 0.32, 0.55], sunColor: '#ffd08a', cloud: 0.36, cloudLit: '#fff3e0', cloudDark: '#9ab4d4', stars: 0, aurora: 0, sunSize: 0.0007, moon: 0, haze: 0.2 },
+  reactor: { top: '#0c0406', mid: '#2a0f12', horizon: '#c2481e', ground: '#120708', sunDir: [0, -0.2, 1], sunColor: '#000000', cloud: 0, cloudLit: '#3a1a14', cloudDark: '#120608', stars: 0.2, aurora: 0, sunSize: 0, moon: 0, haze: 0.45 },
 };
 
 export const TOD_SKY = {

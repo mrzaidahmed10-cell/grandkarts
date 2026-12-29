@@ -85,11 +85,102 @@ export const VEHICLES = [
     stats: { speed: 0.99, accel: 0.93, handling: 0.88, weight: 0.4 },
     look: { model: 'vortex' },
   },
+  // ---- season 2 additions (each has its own model in js/render/vehicles.js)
+  {
+    id: 'hopper', type: 'car', name: 'Hopper Kei', price: 300, cls: 'Mini',
+    blurb: 'Tiny flatbed kei truck. Cheap, nimble, and gutless on the straights.',
+    stats: { speed: 0.42, accel: 0.8, handling: 0.8, weight: 0.22 },
+    look: { model: 'hopper' }, radius: 1.3,
+  },
+  {
+    id: 'trike', type: 'car', name: 'Tri-Ryder', price: 350, cls: 'Trike',
+    blurb: 'Three-wheeler in a bubble pod. Pivots on a coin and runs out of road early.',
+    stats: { speed: 0.36, accel: 0.9, handling: 0.92, weight: 0.14 },
+    look: { model: 'trike' }, radius: 1.1,
+  },
+  {
+    id: 'jackal', type: 'car', name: 'Jackal Buggy', price: 500, cls: 'Offroad',
+    blurb: 'Open-wheel dune buggy on a roll cage. Floats over sand and gravel; tarmac grip is a suggestion.',
+    stats: { speed: 0.62, accel: 0.78, handling: 0.7, weight: 0.3, offroad: 0.95 },
+    look: { model: 'buggy' }, radius: 1.35,
+  },
+  {
+    id: 'courier', type: 'car', name: 'Courier Van', price: 500, cls: 'Van',
+    blurb: 'Boxy delivery van. Heavy, slow to pull, and very hard to push around.',
+    stats: { speed: 0.58, accel: 0.42, handling: 0.42, weight: 0.9 },
+    look: { model: 'courier' }, radius: 1.65,
+  },
+  {
+    id: 'trailhound', type: 'car', name: 'Trailhound Estate', price: 650, cls: 'Rally',
+    blurb: 'Rally wagon with a roof rack, spot lamps and a spare on the tailgate. Dependable everywhere.',
+    stats: { speed: 0.66, accel: 0.6, handling: 0.66, weight: 0.6, offroad: 0.75 },
+    look: { model: 'trailhound' },
+  },
+  {
+    id: 'belle', type: 'car', name: 'Belle 1934', price: 1000, cls: 'Classic',
+    blurb: 'Pre-war open tourer with wire wheels and a long bonnet. Elegant, and slightly scary in the corners.',
+    stats: { speed: 0.6, accel: 0.48, handling: 0.58, weight: 0.62 },
+    look: { model: 'belle' },
+  },
+  {
+    id: 'ember', type: 'car', name: 'Ember Rod', price: 1200, cls: 'Classic',
+    blurb: 'Hot rod with a chrome blower poking out of the bonnet. Big torque, small cockpit, no excuses.',
+    stats: { speed: 0.78, accel: 0.8, handling: 0.42, weight: 0.6 },
+    look: { model: 'ember' },
+  },
+  {
+    id: 'sheriff', type: 'car', name: 'Sheriff Interceptor', price: 1450, cls: 'Cruiser',
+    blurb: 'Pursuit-spec sedan with a roof light bar and heavy-duty springs. It always catches up.',
+    stats: { speed: 0.84, accel: 0.72, handling: 0.6, weight: 0.76 },
+    look: { model: 'sheriff', roofY: 1.5 },
+  },
+  {
+    id: 'titan', type: 'car', name: 'Titan Crusher', price: 2200, cls: 'Monster',
+    blurb: 'Monster truck on five-foot tyres. Flattens everything in its path and takes forever to stop.',
+    stats: { speed: 0.52, accel: 0.5, handling: 0.32, weight: 1.0, offroad: 1.0 },
+    look: { model: 'titan' }, radius: 1.9,
+  },
+  {
+    id: 'bulwark', type: 'car', name: 'Bulwark APC', price: 2000, cls: 'Combat',
+    blurb: 'Armoured personnel carrier with a roof turret ring. Built for the deathmatch, not the podium.',
+    stats: { speed: 0.5, accel: 0.4, handling: 0.34, weight: 1.0, offroad: 0.6 },
+    look: { model: 'bulwark', roofY: 1.4 }, radius: 1.8,
+  },
+  {
+    id: 'sovereign', type: 'car', name: 'Sovereign Limo', price: 2100, cls: 'Luxury',
+    blurb: 'Stretched chauffeur limo with a rear bench and chrome everywhere. Ridiculous, and it still goes.',
+    stats: { speed: 0.78, accel: 0.5, handling: 0.42, weight: 0.95 },
+    look: { model: 'sovereign' }, radius: 1.75,
+  },
+  {
+    id: 'halo', type: 'car', name: 'Halo Hover', price: 2800, cls: 'Hover',
+    blurb: 'Futuristic hover-style coupe with a bubble canopy and a glowing light strip. Looks like it floats. Mostly does.',
+    stats: { speed: 0.86, accel: 0.9, handling: 0.85, weight: 0.3 },
+    look: { model: 'halo' },
+  },
+  {
+    id: 'corona', type: 'car', name: 'Corona R', price: 4000, cls: 'Hyper',
+    blurb: 'Low, wide hypercar with a bubble canopy and quad exhausts. Faster than the Vortex, and it sounds it.',
+    stats: { speed: 0.98, accel: 0.9, handling: 0.86, weight: 0.38 },
+    look: { model: 'corona' },
+  },
 ];
 
 // Garage display order (cheapest first within each family) and the free starters everyone owns.
 export const STARTER_VEHICLES = ['comet', 'pip'];
-export const VEHICLE_ORDER = ['comet', 'pip', 'whisper', 'dart', 'bruiser', 'roadster', 'fennec', 'mesa', 'marauder', 'brawler', 'kestrel', 'zephyr', 'vortex'];
+export const VEHICLE_ORDER = ['comet', 'pip', 'hopper', 'whisper', 'trike', 'jackal', 'dart', 'courier', 'trailhound', 'bruiser', 'belle', 'roadster', 'fennec', 'ember', 'mesa', 'marauder', 'sheriff', 'brawler', 'kestrel', 'halo', 'titan', 'bulwark', 'sovereign', 'zephyr', 'vortex', 'corona'];
+
+// Garage filter families. Each car class belongs to one family; the garage shows one family tab at a time.
+export const FAMILIES = ['All', 'Kart', 'Small', 'Sport', 'Muscle', 'Classic', 'Off-road', 'Work', 'Future'];
+const FAMILY_BY_CLS = {
+  Kart: 'Kart', Mini: 'Small', Trike: 'Small', Compact: 'Small',
+  Sport: 'Sport', Super: 'Sport', Hyper: 'Sport', Luxury: 'Sport',
+  Muscle: 'Muscle', Classic: 'Classic',
+  Offroad: 'Off-road', Rally: 'Off-road', Truck: 'Off-road', Monster: 'Off-road',
+  Van: 'Work', Cruiser: 'Work', Combat: 'Work',
+  Electric: 'Future', Hover: 'Future',
+};
+export const familyOf = (v) => FAMILY_BY_CLS[v.cls] || 'Sport';
 
 export const VEHICLE_BY_ID = Object.fromEntries(VEHICLES.map((v) => [v.id, v]));
 

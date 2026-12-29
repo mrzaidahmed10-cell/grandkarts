@@ -145,6 +145,7 @@ function sharedMats() {
   shared.lightW = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
   shared.lightR = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
   shared.lightA = new THREE.MeshBasicMaterial({ color: 0xffb020 });
+  shared.lightB = new THREE.MeshBasicMaterial({ color: 0x3f8cff });
   shared.interior = new THREE.MeshStandardMaterial({ color: 0x1d1f26, roughness: 0.85, side: THREE.DoubleSide });
   shared.leather = new THREE.MeshStandardMaterial({ color: 0x3a2a20, roughness: 0.6, metalness: 0.05 });
   shared.dark = new THREE.MeshStandardMaterial({ color: 0x07080b, roughness: 0.7, metalness: 0.2, side: THREE.DoubleSide });
@@ -221,7 +222,7 @@ function wheelBlueprint(R, w, kind = 'sport') {
   const half = [[rimR * 0.97, 0.9], [rimR + s * 0.2, 0.98], [rimR + s * 0.55, 1.0], [R - s * 0.2, 0.92], [R - s * 0.05, 0.76], [R, 0.5]];
   const prof = [...half.map(([r, k]) => [r, -hw * k * 0.98]), ...half.slice().reverse().map(([r, k]) => [r, hw * k * 0.98])];
   const tireP = new Parts();
-  tireP.add('t', latheX(prof, 44));
+  tireP.add('t', latheX(prof, 32));
   // tread
   const n = kind === 'offroad' ? 24 : kind === 'rally' ? 22 : kind === 'kart' ? 0 : 30;
   const th = kind === 'offroad' ? 0.055 : kind === 'rally' ? 0.034 : 0.014;
@@ -233,13 +234,13 @@ function wheelBlueprint(R, w, kind = 'sport') {
       tireP.add('t', b, new THREE.Matrix4().compose(new V3(sd * w * (kind === 'rally' ? 0.2 : 0.2), Math.cos(a) * (R + th * 0.3), Math.sin(a) * (R + th * 0.3)), q, new V3(1, 1, 1)));
     }
   }
-  if (kind === 'kart') for (const sd of [-1, 1]) tireP.add('t', latheX([[R - 0.004, sd * w * 0.12 - 0.012], [R + 0.012, sd * w * 0.12 - 0.008], [R + 0.012, sd * w * 0.12 + 0.008], [R - 0.004, sd * w * 0.12 + 0.012]], 44)); // slick grooves
+  if (kind === 'kart') for (const sd of [-1, 1]) tireP.add('t', latheX([[R - 0.004, sd * w * 0.12 - 0.012], [R + 0.012, sd * w * 0.12 - 0.008], [R + 0.012, sd * w * 0.12 + 0.008], [R - 0.004, sd * w * 0.12 + 0.012]], 32)); // slick grooves
   // sidewall ring (lettering band)
-  for (const sd of [-1, 1]) tireP.add('t', latheX([[rimR + s * 0.45, sd * hw * 0.99], [rimR + s * 0.62, sd * hw * 0.995], [rimR + s * 0.62, sd * hw * 1.0 + sd * 0.006], [rimR + s * 0.45, sd * hw * 1.0 + sd * 0.006]], 44));
+  for (const sd of [-1, 1]) tireP.add('t', latheX([[rimR + s * 0.45, sd * hw * 0.99], [rimR + s * 0.62, sd * hw * 0.995], [rimR + s * 0.62, sd * hw * 1.0 + sd * 0.006], [rimR + s * 0.45, sd * hw * 1.0 + sd * 0.006]], 32));
 
   const rp = new Parts();
   // barrel with lips (double-sided material)
-  rp.add('rim', latheX([[rimR * 1.03, -hw * 0.5], [rimR * 1.0, -hw * 0.46], [rimR * 0.9, -hw * 0.4], [rimR * 0.9, hw * 0.4], [rimR * 1.0, hw * 0.46], [rimR * 1.03, hw * 0.5], [rimR * 1.0, hw * 0.52]], 40));
+  rp.add('rim', latheX([[rimR * 1.03, -hw * 0.5], [rimR * 1.0, -hw * 0.46], [rimR * 0.9, -hw * 0.4], [rimR * 0.9, hw * 0.4], [rimR * 1.0, hw * 0.46], [rimR * 1.03, hw * 0.5], [rimR * 1.0, hw * 0.52]], 28));
   const xf = hw * 0.34; // face plane of the spokes
   const hubR = rimR * (kind === 'classic' ? 0.3 : 0.2);
   if (kind === 'classic') {
@@ -257,12 +258,12 @@ function wheelBlueprint(R, w, kind = 'sport') {
               : { n: 5, w0: rimR * 0.13, w1: rimR * 0.22, dep: hw * 0.2, twin: true };
     if (kind === 'turbine') {
       // aero wheel: dished disc with swept blades
-      rp.add('rim', latheX([[rimR * 0.93, hw * 0.3], [rimR * 0.9, hw * 0.36], [rimR * 0.4, hw * 0.4], [rimR * 0.22, hw * 0.44], [0.001, hw * 0.45]], 40));
+      rp.add('rim', latheX([[rimR * 0.93, hw * 0.3], [rimR * 0.9, hw * 0.36], [rimR * 0.4, hw * 0.4], [rimR * 0.22, hw * 0.44], [0.001, hw * 0.45]], 28));
       for (let i = 0; i < 20; i++) {
         const a = (i / 20) * PI * 2;
         rp.add('hub', new THREE.BoxGeometry(0.014, rimR * 0.5, rimR * 0.08), new THREE.Matrix4().compose(new V3(hw * 0.41, Math.cos(a) * rimR * 0.64, Math.sin(a) * rimR * 0.64), new THREE.Quaternion().setFromEuler(new THREE.Euler(a, 0, 0, 'XYZ')).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), 0.5)), new V3(1, 1, 1)));
       }
-      rp.add('rim', latheX([[rimR * 0.93, hw * 0.3], [rimR * 0.93, hw * 0.4], [rimR * 0.86, hw * 0.42], [rimR * 0.86, hw * 0.34]], 40));
+      rp.add('rim', latheX([[rimR * 0.93, hw * 0.3], [rimR * 0.93, hw * 0.4], [rimR * 0.86, hw * 0.42], [rimR * 0.86, hw * 0.34]], 28));
     } else {
       for (let i = 0; i < cfg.n; i++) {
         const a = (i / cfg.n) * PI * 2;
@@ -734,7 +735,7 @@ function carBlueprint(model) {
   carCommon(P, o);
   return {
     kind: 'car', parts: P.build(), size: { length: o.L, width: o.W },
-    wheels: [
+    wheels: o.wheels || [
       { x: o.wheelX, y: o.Rw, z: o.wheelZr, R: o.Rw, w: o.ww, front: false }, { x: -o.wheelX, y: o.Rw, z: o.wheelZr, R: o.Rw, w: o.ww, front: false },
       { x: o.wheelX, y: o.Rw, z: o.wheelZf, R: o.Rw, w: o.ww, front: true }, { x: -o.wheelX, y: o.Rw, z: o.wheelZf, R: o.Rw, w: o.ww, front: true },
     ],
@@ -1075,7 +1076,7 @@ function buildCar(P, s) {
   const mk = pitMask(pits);
   const deform = (x, y, z, i) => { if (i.sy > 0) for (const p of pits) y = lerp(y, p.floor, mk(p, x, z)); return [x, y, z]; };
   const split = (x, y, z, i) => (i.sy > 0 && pits.some((p) => mk(p, x, z) > 0.5) ? 1 : 0);
-  const { main, alt } = hull.geometry({ nz: s.nz ?? 150, nr: 96, deform: archDeform(arches, deform), split });
+  const { main, alt } = hull.geometry({ nz: s.nz ?? 100, nr: s.nr ?? 64, deform: archDeform(arches, deform), split });
   P.add('paint', main); if (alt) P.add('interior', alt);
   wellLiners(P, hull, arches);
   if (s.flares) for (const sd of [-1, 1]) for (const a of arches) flare(P, sd, a, hull, s.flares === true ? 'carbon' : s.flares);
@@ -1084,7 +1085,7 @@ function buildCar(P, s) {
   const cab = new Loft({
     z0: s.cz0, z1: s.cz1, top: curve(s.cabTop), bot: s.cabBot, hw: cabHw, nTop: 2.3, nBot: 4, r0: 0.05, r1: 0.05, ew: 0.3, eh: 0.3,
   });
-  P.add('glass', cab.geometry({ nz: 80, nr: 44 }).main);
+  P.add('glass', cab.geometry({ nz: 56, nr: 36 }).main);
   cabinFrame(P, cab, { R0: 0.95, belt: -0.7, ...s.frame });
 
   // interior + driver
@@ -1393,7 +1394,7 @@ const fennecSpec = {
 
 // ------------------------------------------------------------ Mesa 4x4 (lifted pickup)
 const mesaSpec = {
-  hl: 2.5, Rw: 0.5, ww: 0.4, zf: 1.6, zr: -1.45, wheelX: 0.9, archK: 1.18, nTop: 3.0, r0: 0.3, r1: 0.3, ew: 0.4, nz: 150,
+  hl: 2.5, Rw: 0.5, ww: 0.4, zf: 1.6, zr: -1.45, wheelX: 0.9, archK: 1.18, nTop: 3.0, r0: 0.3, r1: 0.3, ew: 0.4,
   top: [[-2.5, 1.1], [-2.35, 1.12], [-1.05, 1.12], [-0.6, 1.5], [0.5, 1.55], [1.0, 1.6], [1.9, 1.56], [2.35, 1.45], [2.5, 1.3]],
   bot: [[-2.5, 0.72], [-2.3, 0.62], [-2.0, 0.6], [2.0, 0.6], [2.3, 0.62], [2.5, 0.72]],
   hw: [[-2.5, 0.94], [-2.2, 1.05], [-1.5, 1.07], [1.5, 1.07], [2.2, 1.05], [2.5, 0.96]],
@@ -1462,9 +1463,469 @@ const mesaSpec = {
   },
 };
 
+// ------------------------------------------------------------ Hopper Kei (tiny flatbed kei truck)
+const hopperSpec = {
+  hl: 1.75, Rw: 0.28, ww: 0.2, zf: 1.05, zr: -1.0, wheelX: 0.62, archK: 1.25, nTop: 2.6, nBot: 4.5,
+  top: [[-1.75, 0.72], [-1.5, 0.84], [-0.8, 0.86], [0.6, 0.92], [1.2, 0.94], [1.5, 0.86], [1.75, 0.72]],
+  bot: [[-1.75, 0.36], [-1.5, 0.22], [-1.2, 0.2], [1.2, 0.2], [1.5, 0.22], [1.75, 0.34]],
+  hw: [[-1.75, 0.66], [-1.4, 0.74], [-0.8, 0.76], [0.8, 0.76], [1.4, 0.74], [1.75, 0.62]],
+  cz0: 0.0, cz1: 1.25, cabBot: 0.92,
+  cabTop: [[0.0, 1.0], [0.25, 1.46], [0.7, 1.52], [1.05, 1.44], [1.25, 1.1]],
+  cabHw: [[0.0, 0.7], [0.6, 0.72], [1.25, 0.6]],
+  frame: { zr0: 1.0, zr1: 0.1, aBase: 1.2, cBase: 0.05, belt: -0.6 },
+  seatZ: 0.55, flares: false, rim: 'classic', numZ: 1.5, numSize: 0.26, mirror: [0.8, 1.05, 0.7], mirrorKey: 'carbon', sillW: 0.06,
+  doors: [[0.0, 1.2, 0.3, 0.9, 0.6]],
+  exhaust: [[0.35, 0.3, -1.8]],
+  stripes: ({ hull }) => [stripePath(hull, -1.6, -0.2, 6)],
+  detail({ P, hull }) {
+    for (const s of [-1, 1]) {
+      lampRound(P, hull, s * 0.5, 0.62, 'front', 0.07, 'lightW', 'chrome');
+      lampRound(P, hull, s * 0.5, 0.45, 'front', 0.03, 'lightA', 'chrome');
+      tailCluster(P, hull, s * 0.5, 0.68, 'rear', 0.22, 0.09, -s * 0.05);
+      // open flatbed: floor, side walls and drop tailgate
+      P.add('paint', rbox(0.06, 0.34, 1.5, 0.02), M([s * 0.7, 1.0, -0.85]));
+    }
+    P.add('interior', rbox(1.36, 0.03, 1.5, 0.01), M([0, 0.86, -0.85]));
+    P.add('paint', rbox(1.42, 0.34, 0.06, 0.02), M([0, 1.0, -1.6]));
+    pad(P, hull, 0, 0.5, 'front', 0.8, 0.14, 'dark', 0.04);
+    slats(P, hull, 0, 0.5, 'front', 0.74, 3, 0.04, 'carbon');
+    bumperBar(P, hull, 'front', 0.3, 0.035, 'carbon', 0.02, 0.8);
+    bumperBar(P, hull, 'rear', 0.3, 0.035, 'carbon', 0.02, 0.8);
+    P.add('chrome', cyl(0.02, 0.02, 0.5, 6), limbMatrix([0.5, 1.46, 0.5], [0.45, 1.48, 0.8]));
+    P.add('carbon', cyl(0.02, 0.02, 0.4, 6).rotateX(PI / 2), M([0.6, 1.2, -0.3]));
+  },
+};
+
+// ------------------------------------------------------------ Trailhound Estate (rally wagon)
+const trailhoundSpec = {
+  hl: 2.3, Rw: 0.36, ww: 0.28, zf: 1.35, zr: -1.3, wheelX: 0.86, archK: 1.22, nTop: 2.7,
+  top: [[-2.3, 1.0], [-2.1, 1.1], [-1.4, 1.14], [-0.2, 1.12], [1.0, 1.1], [1.8, 1.08], [2.1, 1.0], [2.3, 0.9]],
+  bot: [[-2.3, 0.5], [-2.1, 0.34], [-1.8, 0.3], [1.8, 0.3], [2.1, 0.32], [2.3, 0.44]],
+  hw: [[-2.3, 0.8], [-1.8, 0.94], [-1.3, 0.96], [1.3, 0.96], [1.8, 0.94], [2.3, 0.8]],
+  cz0: -2.05, cz1: 1.05, cabBot: 1.12,
+  cabTop: [[-2.05, 1.14], [-1.9, 1.56], [-1.5, 1.72], [-0.2, 1.76], [0.5, 1.74], [0.85, 1.5], [1.05, 1.16]],
+  cabHw: [[-2.05, 0.86], [-1.2, 0.9], [0.4, 0.9], [1.05, 0.82]],
+  frame: { zr0: 0.25, zr1: -1.95, aBase: 1.05, cBase: -2.05, belt: -0.72, b: -0.75 },
+  seatZ: -0.35, flares: true, rim: 'rally', rimMat: 'bronze', numZ: 1.75, mirror: [1.0, 1.18, 0.55], mirrorKey: 'carbon', sillW: 0.08,
+  doors: [[0.7, -0.35, 0.36, 1.06, 0.1], [-0.45, -1.95, 0.36, 1.06, -1.2]],
+  exhaust: [[0.45, 0.4, -2.2]],
+  stripes: ({ hull }) => [stripePath(hull, 2.15, 0.9, 8)],
+  detail({ P, hull }) {
+    for (const s of [-1, 1]) {
+      P.add('carbon', tube([[s * 0.7, 1.8, 1.0], [s * 0.7, 1.82, -1.6]], 0.024, 16, 6));
+      lampRound(P, hull, s * 0.6, 0.78, 'front', 0.08, 'lightW', 'carbon');
+      lampRound(P, hull, s * 0.6, 0.58, 'front', 0.04, 'lightA', 'carbon');
+      tailCluster(P, hull, s * 0.6, 0.86, 'rear', 0.36, 0.1, -s * 0.05);
+      pad(P, hull, s * 0.42, 0.48, 'front', 0.3, 0.12, 'dark', 0.04);
+      P.add('carbon', rbox(0.05, 0.2, 0.22, 0.01), M([s * (hull.hw(-1.6) - 0.1), 0.36, -1.9]));
+    }
+    for (const z of [-1.2, -0.4, 0.4]) P.add('carbon', cyl(0.02, 0.02, 1.4, 6).rotateZ(PI / 2), M([0, 1.82, z]));
+    // spare on the tailgate
+    P.add('dark', new THREE.TorusGeometry(0.3, 0.1, 12, 28), M([0, 1.0, -2.38]));
+    P.add('chrome', cyl(0.16, 0.16, 0.12, 16).rotateX(PI / 2), M([0, 1.0, -2.36]));
+    pad(P, hull, 0, 0.62, 'front', 0.5, 0.22, 'dark', 0.05);
+    slats(P, hull, 0, 0.62, 'front', 0.46, 4, 0.045, 'chrome');
+    bumperBar(P, hull, 'front', 0.36, 0.04, 'carbon', 0.03, 0.8);
+    bumperBar(P, hull, 'rear', 0.36, 0.04, 'carbon', 0.03, 0.8);
+    exhaustTip(P, 0.45, 0.4, -2.3, 0.05);
+  },
+};
+
+// ------------------------------------------------------------ Belle 1934 (pre-war open tourer)
+const belleSpec = {
+  hl: 2.35, Rw: 0.38, ww: 0.26, zf: 1.5, zr: -1.45, wheelX: 0.84, archK: 1.2, nTop: 2.9,
+  top: [[-2.35, 0.92], [-2.2, 1.02], [-1.4, 1.06], [0.2, 1.06], [1.2, 1.08], [1.9, 1.1], [2.3, 1.02], [2.35, 0.9]],
+  bot: [[-2.35, 0.52], [-2.1, 0.36], [-1.8, 0.32], [1.8, 0.32], [2.1, 0.36], [2.35, 0.5]],
+  hw: [[-2.35, 0.74], [-1.9, 0.84], [-1.2, 0.86], [1.2, 0.86], [1.9, 0.84], [2.35, 0.74]],
+  cz0: -1.3, cz1: 0.2, cabBot: 1.04,
+  cabTop: [[-1.3, 1.06], [-1.0, 1.3], [-0.4, 1.36], [0.1, 1.3], [0.2, 1.12]],
+  cabHw: [[-1.3, 0.8], [-0.5, 0.82], [0.2, 0.78]],
+  frame: { zr0: 0.1, zr1: -1.2, aBase: 0.2, cBase: -1.3, belt: -0.7, roofKey: 'interior' },
+  seatZ: -0.6, flares: true, rim: 'classic', rimMat: 'chrome', numZ: 1.9, numSize: 0.28, mirror: [0.9, 1.2, 0.3], mirrorKey: 'chrome', sillW: 0.04,
+  doors: [[-0.2, -1.3, 0.4, 1.02, -0.7]],
+  exhaust: [[0.5, 0.36, -2.3]],
+  stripes: ({ hull }) => [stripePath(hull, 2.0, 1.0, 6)],
+  detail({ P, hull }) {
+    for (const s of [-1, 1]) {
+      lampRound(P, hull, s * 0.66, 0.9, 'front', 0.13, 'lightW', 'chrome');
+      lampRound(P, hull, s * 0.66, 0.66, 'front', 0.05, 'lightA', 'chrome');
+      tailCluster(P, hull, s * 0.7, 0.85, 'rear', 0.22, 0.09, -s * 0.05);
+      // running boards
+      P.add('dark', rbox(0.2, 0.04, 2.4, 0.015), M([s * 0.98, 0.36, 0]));
+      P.add('chrome', tube([[s * 1.0, 0.38, 1.0], [s * 1.0, 0.38, 1.5]], 0.012, 4, 6));
+    }
+    // tall vertical chrome grille with bars
+    pad(P, hull, 0, 0.82, 'front', 0.36, 0.46, 'chrome', 0.05);
+    pad(P, hull, 0, 0.82, 'front', 0.3, 0.4, 'dark', 0.065);
+    slats(P, hull, 0, 0.82, 'front', 0.36, 6, 0.05, 'chrome', true);
+    // bonnet louvres
+    for (let k = 0; k < 5; k++) { const h = hull.hit('y', 0, 1.0 + k * 0.12, 1); if (h) P.add('dark', rbox(0.5, 0.012, 0.05, 0.004), onSurface(h, -0.002)); }
+    // rear-mounted spare
+    P.add('dark', new THREE.TorusGeometry(0.34, 0.1, 12, 28), M([0, 0.98, -2.44]));
+    P.add('chrome', cyl(0.18, 0.18, 0.12, 18).rotateX(PI / 2), M([0, 0.98, -2.42]));
+    bumperBar(P, hull, 'front', 0.36, 0.035, 'chrome', 0.02, 0.84);
+    bumperBar(P, hull, 'rear', 0.36, 0.035, 'chrome', 0.02, 0.84);
+  },
+};
+
+// ------------------------------------------------------------ Ember Rod (hot rod with a blower)
+const emberSpec = {
+  hl: 2.15, Rw: 0.4, ww: 0.36, zf: 1.5, zr: -1.4, wheelX: 0.9, archK: 1.1, nTop: 2.5,
+  top: [[-2.15, 0.85], [-1.9, 0.96], [-1.2, 1.0], [0.0, 0.98], [1.0, 0.98], [1.7, 0.92], [2.15, 0.8]],
+  bot: [[-2.15, 0.44], [-1.9, 0.3], [-1.5, 0.28], [1.5, 0.28], [1.9, 0.3], [2.15, 0.42]],
+  hw: [[-2.15, 0.7], [-1.8, 0.84], [-1.2, 0.86], [1.2, 0.86], [1.8, 0.82], [2.15, 0.66]],
+  cz0: -0.7, cz1: 0.35, cabBot: 1.0,
+  cabTop: [[-0.7, 1.0], [-0.4, 1.2], [0.0, 1.24], [0.25, 1.2], [0.35, 1.05]],
+  cabHw: [[-0.7, 0.6], [0, 0.62], [0.35, 0.56]],
+  frame: { zr0: 0.2, zr1: -0.6, aBase: 0.35, cBase: -0.7, belt: -0.7, roofKey: 'interior' },
+  seatZ: -0.25, flares: false, rim: 'classic', rimMat: 'bronze', numZ: -1.2, numSize: 0.3, sillW: 0.1,
+  exhaust: [[0.55, 0.36, -2.1], [-0.55, 0.36, -2.1]],
+  stripes: ({ hull }) => [stripePath(hull, 1.7, -1.9, 8)],
+  detail({ P, hull }) {
+    // exposed V8 with a blower poking out
+    P.add('metal', rbox(0.62, 0.5, 1.3, 0.06), M([0, 1.2, 1.1]));
+    P.add('chrome', cyl(0.2, 0.2, 0.7, 16).rotateX(PI / 2), M([0, 1.5, 1.2]));
+    P.add('dark', new THREE.TorusGeometry(0.2, 0.02, 6, 18), M([0, 1.5, 0.86]));
+    P.add('chrome', cyl(0.07, 0.07, 0.12, 12), M([0, 1.66, 1.2]));
+    for (const s of [-1, 1]) {
+      P.add('chrome', cyl(0.05, 0.05, 0.8, 10), M([s * 0.42, 1.08, 0.7]));
+      P.add('chrome', tube([[s * 0.5, 0.62, 1.6], [s * 0.56, 0.46, 1.0], [s * 0.5, 0.42, 0.2]], 0.035, 16, 6));
+      lampRound(P, hull, s * 0.75, 0.78, 'front', 0.12, 'lightW', 'chrome');
+      lampRound(P, hull, s * 0.5, 0.75, 'rear', 0.07, 'lightR', 'chrome');
+      P.add('chrome', rbox(0.05, 0.05, 0.9, 0.012), M([s * 0.92, 0.58, 0.2]));
+    }
+    pad(P, hull, 0, 0.72, 'front', 0.5, 0.5, 'chrome', 0.05);
+    pad(P, hull, 0, 0.72, 'front', 0.42, 0.42, 'dark', 0.065);
+    slats(P, hull, 0, 0.72, 'front', 0.4, 6, 0.06, 'chrome');
+    bumperBar(P, hull, 'rear', 0.36, 0.04, 'chrome', 0.02, 0.8);
+  },
+};
+
+// ------------------------------------------------------------ Sheriff Interceptor (pursuit sedan)
+const sheriffSpec = {
+  hl: 2.4, Rw: 0.37, ww: 0.29, zf: 1.45, zr: -1.4, wheelX: 0.86, archK: 1.2, nTop: 2.7,
+  top: [[-2.4, 0.92], [-2.25, 1.04], [-1.7, 1.1], [-0.8, 1.1], [0.3, 1.1], [1.0, 1.08], [1.7, 1.02], [2.1, 0.92], [2.4, 0.8]],
+  bot: [[-2.4, 0.5], [-2.2, 0.34], [-1.9, 0.3], [1.9, 0.3], [2.2, 0.33], [2.4, 0.46]],
+  hw: [[-2.4, 0.8], [-1.9, 0.95], [-1.4, 0.98], [1.4, 0.98], [1.9, 0.95], [2.4, 0.8]],
+  cz0: -2.0, cz1: 0.82, cabBot: 1.04,
+  cabTop: [[-2.0, 1.1], [-1.7, 1.3], [-1.2, 1.44], [-0.5, 1.52], [0.1, 1.53], [0.45, 1.47], [0.82, 1.12]],
+  cabHw: [[-2.0, 0.82], [-1.4, 0.86], [0.4, 0.87], [0.82, 0.8]],
+  frame: { zr0: 0.25, zr1: -1.8, aBase: 0.8, cBase: -2.0, belt: -0.72, b: -0.7 },
+  seatZ: -0.35, flares: true, rim: 'sport', rimMat: 'rimDark', numZ: 1.75, mirror: [0.98, 1.18, 0.5], mirrorKey: 'carbon',
+  doors: [[0.6, -0.9, 0.36, 1.02, -0.1]],
+  exhaust: [[0.45, 0.4, -2.4], [-0.45, 0.4, -2.4]],
+  stripes: ({ hull }) => [stripePath(hull, 2.1, 0.9, 7)],
+  detail({ P, hull }) {
+    // roof light bar: dark base, red and blue lenses
+    P.add('dark', rbox(0.98, 0.1, 0.3, 0.03), M([0, 1.5, 0.45]));
+    P.add('lightR', rbox(0.44, 0.05, 0.26, 0.02), M([-0.24, 1.57, 0.45]));
+    P.add('lightB', rbox(0.44, 0.05, 0.26, 0.02), M([0.24, 1.57, 0.45]));
+    for (const s of [-1, 1]) {
+      lampBar(P, hull, s * 0.65, 0.8, 'front', 0.34, 0.07, 'lightW', s * 0.06);
+      tailCluster(P, hull, s * 0.6, 0.86, 'rear', 0.34, 0.1, -s * 0.05);
+      ribbon(P, 'accent', hull, 'x', [[-1.8, 0.66], [0.0, 0.66], [1.6, 0.66]], 0.1, s, 0.004); // livery band
+      pad(P, hull, s * 0.4, 0.46, 'front', 0.24, 0.1, 'dark', 0.04);
+    }
+    pad(P, hull, 0, 0.62, 'front', 0.7, 0.14, 'carbon', 0.05);
+    slats(P, hull, 0, 0.62, 'front', 0.62, 4, 0.04, 'carbon');
+    bumperBar(P, hull, 'front', 0.36, 0.05, 'carbon', 0.03, 0.9);
+    bumperBar(P, hull, 'rear', 0.36, 0.05, 'carbon', 0.03, 0.9);
+    P.add('carbon', cyl(0.007, 0.007, 0.5, 6), limbMatrix([0.5, 1.45, -0.8], [0.55, 1.95, -0.9]));
+  },
+};
+
+// ------------------------------------------------------------ Titan Crusher (monster truck)
+const titanSpec = {
+  hl: 2.25, Rw: 0.85, ww: 0.62, zf: 1.5, zr: -1.5, wheelX: 1.2, archK: 1.0, nTop: 2.6,
+  top: [[-2.25, 1.7], [-1.6, 1.9], [1.2, 1.9], [1.9, 1.8], [2.25, 1.4]],
+  bot: [[-2.25, 1.1], [-1.6, 1.05], [1.6, 1.05], [2.25, 1.12]],
+  hw: [[-2.25, 1.0], [-1.7, 1.14], [1.7, 1.14], [2.25, 0.98]],
+  cz0: -0.9, cz1: 1.2, cabBot: 1.9,
+  cabTop: [[-0.9, 1.95], [-0.6, 2.5], [-0.1, 2.72], [0.6, 2.74], [1.0, 2.45], [1.2, 1.95]],
+  cabHw: [[-0.9, 0.98], [0.1, 1.02], [1.2, 0.9]],
+  frame: { zr0: 0.6, zr1: -0.8, aBase: 1.2, cBase: -0.9, belt: -0.75, roofKey: 'paint' },
+  seatZ: 0.0, flares: true, rim: 'offroad', rimMat: 'rimDark', numZ: 1.9, numSize: 0.4, mirror: [1.05, 2.3, 0.5], mirrorKey: 'carbon',
+  doors: [], exhaust: [[0.8, 0.9, -2.3], [-0.8, 0.9, -2.3]],
+  stripes: ({ hull }) => [stripePath(hull, 2.1, -2.1, 9)],
+  detail({ P, hull }) {
+    // grille cage, light bar, roof bar and vertical exhaust stacks
+    pad(P, hull, 0, 1.5, 'front', 1.8, 0.5, 'carbon', 0.08);
+    for (let k = 0; k < 4; k++) P.add('chrome', cyl(0.035, 0.035, 1.8, 8).rotateZ(PI / 2), M([0, 1.3 + k * 0.15, 2.3]));
+    lightBarOn(P, hull, 'front', 1.62, 1.0, 'lightW', 0.04);
+    P.add('dark', rbox(1.6, 0.1, 0.14, 0.03), M([0, 2.82, 0.6]));
+    P.add('lightW', rbox(1.5, 0.04, 0.1, 0.01), M([0, 2.88, 0.6]));
+    for (const s of [-1, 1]) {
+      P.add('chrome', cyl(0.09, 0.09, 1.3, 12), M([s * 1.05, 2.5, -0.5]));
+      P.add('dark', cyl(0.1, 0.1, 0.05, 12), M([s * 1.05, 3.16, -0.5]));
+      lampBar(P, hull, s * 0.75, 1.5, 'front', 0.4, 0.1, 'lightA', s * 0.05);
+      tailCluster(P, hull, s * 0.8, 1.6, 'rear', 0.3, 0.14, -s * 0.05);
+    }
+    bumperBar(P, hull, 'front', 1.1, 0.08, 'carbon', 0.04, 1.0);
+    bumperBar(P, hull, 'rear', 1.1, 0.08, 'carbon', 0.04, 1.0);
+  },
+};
+
+// ------------------------------------------------------------ Bulwark APC (armoured combat truck)
+const bulwarkSpec = {
+  hl: 2.4, Rw: 0.45, ww: 0.34, zf: 1.5, zr: -1.5, wheelX: 1.0, archK: 1.1, nTop: 3.0, nBot: 5, r0: 0.22, r1: 0.26,
+  top: [[-2.4, 1.2], [-2.2, 1.35], [-1.5, 1.4], [1.5, 1.4], [2.2, 1.35], [2.4, 1.1]],
+  bot: [[-2.4, 0.6], [-2.2, 0.45], [-1.8, 0.4], [1.8, 0.4], [2.2, 0.45], [2.4, 0.6]],
+  hw: [[-2.4, 1.0], [-2.2, 1.2], [-1.6, 1.22], [1.6, 1.22], [2.2, 1.2], [2.4, 1.0]],
+  cz0: 0.3, cz1: 2.0, cabBot: 1.3,
+  cabTop: [[0.3, 1.4], [0.6, 1.8], [1.4, 1.85], [1.9, 1.75], [2.0, 1.4]],
+  cabHw: [[0.3, 1.1], [1.5, 1.15], [2.0, 1.0]],
+  frame: { zr0: 1.4, zr1: 0.5, aBase: 1.9, cBase: 0.3, belt: -0.7, roofKey: 'paint' },
+  seatZ: 0.4, flares: true, rim: 'offroad', rimMat: 'rimDark', numZ: -0.8, numSize: 0.42, mirror: [1.2, 1.5, 1.2], mirrorKey: 'carbon',
+  doors: [[-0.4, -1.8, 0.45, 1.3, -1.0]],
+  exhaust: [[0.9, 1.0, -2.3], [-0.9, 1.0, -2.3]],
+  stripes: () => [],
+  detail({ P, hull }) {
+    // armour plates, side hatches, gun slits, ram bar and turret ring hatch
+    for (const s of [-1, 1]) {
+      P.add('carbon', rbox(0.1, 0.4, 3.2, 0.03), M([s * 1.24, 0.72, 0]));
+      for (const z of [-1.2, 0.4]) P.add('dark', rbox(0.02, 0.26, 0.36, 0.01), M([s * 1.23, 1.0, z]));
+      lampBar(P, hull, s * 0.8, 0.9, 'front', 0.3, 0.08, 'lightW', s * 0.05);
+      tailCluster(P, hull, s * 0.8, 0.9, 'rear', 0.28, 0.1, -s * 0.05);
+      ribbon(P, 'dark', hull, 'x', [[-1.6, 1.0], [0.0, 1.0], [1.6, 1.0]], 0.02, s, 0.004);
+      P.add('dark', rbox(0.12, 0.1, 0.12, 0.02), M([s * 0.7, 1.36, -1.3]));
+    }
+    P.add('glass', rbox(1.2, 0.14, 0.02, 0.01), M([0, 1.36, 2.06], [-0.6, 0, 0])); // driver slit
+    pad(P, hull, 0, 0.8, 'front', 1.3, 0.4, 'carbon', 0.08);
+    slats(P, hull, 0, 0.8, 'front', 1.2, 5, 0.07, 'dark');
+    bumperBar(P, hull, 'front', 0.52, 0.08, 'carbon', 0.04, 1.1);
+    bumperBar(P, hull, 'rear', 0.52, 0.06, 'carbon', 0.03, 1.1);
+    P.add('dark', new THREE.TorusGeometry(0.42, 0.04, 8, 24).rotateX(PI / 2), M([0, 1.42, -0.4])); // turret ring
+    P.add('carbon', cyl(0.035, 0.035, 0.5, 8), limbMatrix([1.1, 1.4, -1.9], [1.15, 1.9, -2.0])); // radio mast
+  },
+};
+
+// ------------------------------------------------------------ Sovereign Limo (stretched chauffeur limo)
+const sovereignSpec = {
+  hl: 2.9, Rw: 0.38, ww: 0.3, zf: 2.0, zr: -1.9, wheelX: 0.9, archK: 1.2, nTop: 2.6,
+  top: [[-2.9, 0.92], [-2.7, 1.04], [-2.0, 1.1], [1.0, 1.1], [2.4, 1.08], [2.8, 1.0], [2.9, 0.85]],
+  bot: [[-2.9, 0.5], [-2.6, 0.34], [-2.2, 0.3], [2.2, 0.3], [2.6, 0.34], [2.9, 0.48]],
+  hw: [[-2.9, 0.8], [-2.4, 0.96], [-1.5, 0.98], [1.5, 0.98], [2.4, 0.96], [2.9, 0.8]],
+  cz0: -2.7, cz1: 0.8, cabBot: 1.08,
+  cabTop: [[-2.7, 1.1], [-2.3, 1.42], [-1.5, 1.52], [-0.5, 1.54], [0.2, 1.52], [0.5, 1.42], [0.8, 1.12]],
+  cabHw: [[-2.7, 0.82], [-1.4, 0.9], [0.4, 0.9], [0.8, 0.82]],
+  frame: { zr0: 0.45, zr1: -2.5, aBase: 0.8, cBase: -2.7, belt: -0.72, b: -1.0 },
+  seatZ: -0.3, rearSeat: true, flares: 'chrome', rim: 'multi', rimMat: 'chrome', numZ: 1.8, numSize: 0.3, mirror: [1.0, 1.2, 0.6], mirrorKey: 'chrome', sillW: 0.07,
+  doors: [[1.0, -0.4, 0.36, 1.04, 0.3], [-0.4, -2.2, 0.36, 1.04, -1.1]],
+  exhaust: [[0.5, 0.42, -2.85], [-0.5, 0.42, -2.85]],
+  stripes: () => [],
+  detail({ P, hull }) {
+    // chrome grille, headlamp bars, chrome bumpers and window trim
+    pad(P, hull, 0, 0.7, 'front', 1.0, 0.42, 'chrome', 0.05);
+    pad(P, hull, 0, 0.7, 'front', 0.9, 0.34, 'dark', 0.065);
+    slats(P, hull, 0, 0.7, 'front', 0.86, 8, 0.05, 'chrome');
+    for (const s of [-1, 1]) {
+      lampBar(P, hull, s * 0.72, 0.9, 'front', 0.36, 0.08, 'lightW', s * 0.06);
+      tailCluster(P, hull, s * 0.7, 0.85, 'rear', 0.36, 0.12, -s * 0.05);
+      ribbon(P, 'chrome', hull, 'x', [[-2.2, 0.9], [-0.5, 0.9], [1.5, 0.9], [2.4, 0.9]], 0.02, s, 0.005);
+      pad(P, hull, s * 0.5, 0.42, 'front', 0.2, 0.06, 'dark', 0.04);
+    }
+    bumperBar(P, hull, 'front', 0.36, 0.05, 'chrome', 0.03, 0.9);
+    bumperBar(P, hull, 'rear', 0.36, 0.05, 'chrome', 0.03, 0.9);
+    // hood ornament and flag pole
+    P.add('chrome', new THREE.ConeGeometry(0.06, 0.18, 12).rotateX(-PI / 2), M([0, 1.26, 2.45]));
+    P.add('chrome', cyl(0.008, 0.008, 0.6, 6), limbMatrix([0.55, 1.05, 1.1], [0.6, 1.65, 1.0]));
+  },
+};
+
+// ------------------------------------------------------------ Halo Hover (futuristic hover-style coupe)
+const haloSpec = {
+  hl: 2.3, Rw: 0.33, ww: 0.26, zf: 1.35, zr: -1.3, wheelX: 0.95, archK: 1.1, nTop: 2.6,
+  top: [[-2.3, 0.72], [-1.9, 0.85], [-1.0, 0.9], [0.5, 0.96], [1.5, 0.92], [2.0, 0.8], [2.3, 0.6]],
+  bot: [[-2.3, 0.5], [-2.0, 0.38], [-1.2, 0.36], [1.2, 0.36], [2.0, 0.36], [2.3, 0.44]],
+  hw: [[-2.3, 0.72], [-1.8, 0.94], [-1.0, 1.0], [1.0, 1.0], [1.8, 0.96], [2.3, 0.7]],
+  cz0: -1.0, cz1: 0.9, cabBot: 0.9,
+  cabTop: [[-1.0, 0.95], [-0.6, 1.22], [0.0, 1.32], [0.5, 1.3], [0.9, 1.0]],
+  cabHw: [[-1.0, 0.7], [0, 0.8], [0.9, 0.6]],
+  frame: { zr0: 0.5, zr1: -0.9, aBase: 0.9, cBase: -1.0, belt: -0.6, roofKey: 'glass' },
+  seatZ: -0.1, flares: 'carbon', rim: 'turbine', rimMat: 'rimDark', numZ: 1.6, numSize: 0.28, mirror: [0.98, 1.1, 0.45], mirrorKey: 'carbon', sillW: 0.05,
+  doors: [],
+  exhaust: [[0.4, 0.4, -2.25], [-0.4, 0.4, -2.25]],
+  stripes: ({ hull }) => [stripePath(hull, 2.0, 0.5, 6)],
+  detail({ P, hull }) {
+    // glowing light strips front and rear, side skirts, rear fin
+    lightBarOn(P, hull, 'front', 0.44, 0.85, 'lightB', 0.028);
+    lightBarOn(P, hull, 'rear', 0.5, 0.8, 'lightR', 0.028);
+    pad(P, hull, 0, 0.68, 'front', 0.9, 0.05, 'lightW', 0.03);
+    for (const s of [-1, 1]) {
+      sidePad(P, hull, s, 0.0, 0.46, 1.8, 0.06, 'carbon', 0.03, -0.006);
+      lampBar(P, hull, s * 0.6, 0.6, 'front', 0.34, 0.06, 'lightW', s * 0.05);
+      tailCluster(P, hull, s * 0.5, 0.66, 'rear', 0.32, 0.08, -s * 0.05);
+    }
+    P.add('paint', rbox(0.05, 0.4, 0.8, 0.02), M([0, 1.0, -1.7], [-0.2, 0, 0]));
+    P.add('lightB', rbox(0.02, 0.2, 0.5, 0.005), M([0, 1.0, -1.72], [-0.2, 0, 0]));
+    slats(P, hull, 0, 0.5, 'front', 0.6, 3, 0.04, 'carbon');
+    bumperBar(P, hull, 'front', 0.3, 0.03, 'carbon', 0.02, 0.8);
+  },
+};
+
+// ------------------------------------------------------------ Corona R (low wide hypercar)
+const coronaSpec = {
+  hl: 2.3, Rw: 0.36, ww: 0.34, zf: 1.45, zr: -1.35, wheelX: 0.92, archK: 1.1, nTop: 2.8, r0: 0.34, r1: 0.4,
+  top: [[-2.3, 0.82], [-2.0, 0.95], [-1.2, 1.0], [0, 1.02], [1.2, 0.96], [1.9, 0.84], [2.3, 0.7]],
+  bot: [[-2.3, 0.42], [-2.0, 0.27], [-1.5, 0.24], [1.5, 0.24], [2.0, 0.27], [2.3, 0.38]],
+  hw: [[-2.3, 0.8], [-1.8, 1.0], [-1.2, 1.05], [1.2, 1.05], [1.8, 1.0], [2.3, 0.8]],
+  cz0: -1.0, cz1: 0.8, cabBot: 0.97,
+  cabTop: [[-1.0, 1.0], [-0.6, 1.18], [-0.1, 1.24], [0.3, 1.22], [0.6, 1.1], [0.8, 0.92]],
+  cabHw: [[-1.0, 0.7], [0.0, 0.8], [0.8, 0.6]],
+  frame: { zr0: 0.3, zr1: -0.8, aBase: 0.8, cBase: -1.0, belt: -0.6, roofKey: 'glass' },
+  seatZ: -0.15, flares: true, rim: 'multi', rimMat: 'rimDark', numZ: 1.6, numSize: 0.3, mirror: [1.0, 1.0, 0.7], mirrorKey: 'carbon', sillW: 0.1,
+  doors: [[0.95, -0.4, 0.36, 0.95, 0.3]],
+  exhaust: [[0.3, 0.46, -2.2], [-0.3, 0.46, -2.2], [0.55, 0.44, -2.15], [-0.55, 0.44, -2.15]],
+  stripes: ({ hull }) => [stripePath(hull, 2.2, 1.2, 8), stripePath(hull, -0.6, -2.1, 6)],
+  detail({ P, hull }) {
+    for (const s of [-1, 1]) {
+      lampBar(P, hull, s * 0.72, 0.68, 'front', 0.5, 0.05, 'lightW', s * 0.14);
+      pad(P, hull, s * 0.5, 0.36, 'front', 0.5, 0.12, 'dark', 0.05);
+      // side intake scoops
+      const ih = hull.hit('x', -0.4, 0.62, s);
+      if (ih) { const mt = onSurface(ih, -0.02); P.add('carbon', rbox(0.5, 0.26, 0.06, 0.05), mt); P.add('dark', rbox(0.42, 0.2, 0.07, 0.04), mt.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.012))); }
+      tailCluster(P, hull, s * 0.7, 0.8, 'rear', 0.4, 0.06, -s * 0.12);
+      exhaustTip(P, s * 0.3, 0.46, -2.22, 0.06); exhaustTip(P, s * 0.55, 0.44, -2.16, 0.06);
+    }
+    pad(P, hull, 0, 0.42, 'rear', 1.2, 0.14, 'carbon', 0.06);
+    bumperBar(P, hull, 'front', 0.28, 0.05, 'carbon', 0.035, 0.84);
+    bumperBar(P, hull, 'rear', 0.32, 0.05, 'carbon', 0.035, 0.84);
+    // front splitter + tall rear wing on two uprights
+    P.add('carbon', rbox(1.9, 0.03, 0.34, 0.012), M([0, 0.24, 2.2]));
+    for (const s of [-1, 1]) P.add('carbon', cyl(0.03, 0.03, 0.4, 8), limbMatrix([s * 0.5, 1.0, -1.9], [s * 0.5, 1.4, -2.05]));
+    P.add('accent', rbox(1.9, 0.05, 0.42, 0.02), M([0, 1.42, -2.1], [0.2, 0, 0]));
+    P.add('carbon', rbox(1.8, 0.03, 0.2, 0.01), M([0, 1.3, -1.9], [0.3, 0, 0]));
+    // twin fins on the deck
+    for (const s of [-1, 1]) P.add('carbon', rbox(0.04, 0.12, 0.6, 0.015), M([s * 0.3, 1.1, -1.0], [0.1, 0, 0]));
+  },
+};
+
+// ------------------------------------------------------------ Courier Van (delivery van)
+const courierSpec = {
+  hl: 2.35, Rw: 0.36, ww: 0.28, zf: 1.5, zr: -1.4, wheelX: 0.86, archK: 1.2, nTop: 3.0, nBot: 5, r0: 0.25, r1: 0.3,
+  top: [[-2.35, 1.95], [-2.2, 2.0], [-1.0, 2.02], [0.5, 2.02], [1.2, 1.95], [1.6, 1.4], [2.0, 1.15], [2.35, 1.0]],
+  bot: [[-2.35, 0.5], [-2.2, 0.36], [-1.8, 0.32], [1.8, 0.32], [2.2, 0.36], [2.35, 0.5]],
+  hw: [[-2.35, 0.9], [-2.0, 1.0], [-1.0, 1.02], [1.0, 1.02], [2.0, 1.0], [2.35, 0.9]],
+  cz0: 1.0, cz1: 1.92, cabBot: 1.9,
+  cabTop: [[1.0, 1.95], [1.4, 2.0], [1.8, 1.8], [1.92, 1.4]],
+  cabHw: [[1.0, 1.0], [1.3, 1.0], [1.92, 0.92]],
+  frame: { zr0: 1.7, zr1: 1.0, aBase: 1.95, cBase: 1.0, belt: -0.5 },
+  seatZ: 1.0, flares: false, rim: 'classic', numZ: -0.5, numSize: 0.45, mirror: [1.0, 1.7, 1.0], mirrorKey: 'carbon', sillW: 0.12,
+  doors: [[0.9, -0.5, 0.5, 1.9, 0.2]],
+  exhaust: [[0.5, 0.4, -2.3]],
+  stripes: ({ hull }) => [stripePath(hull, -2.0, 1.0, 8)],
+  detail({ P, hull }) {
+    for (const s of [-1, 1]) {
+      lampBar(P, hull, s * 0.6, 1.0, 'front', 0.38, 0.1, 'lightW', 0);
+      tailCluster(P, hull, s * 0.8, 1.6, 'rear', 0.26, 0.2, -s * 0.02);
+      ribbon(P, 'accent', hull, 'x', [[-2.0, 1.25], [0.0, 1.25], [1.9, 1.25]], 0.12, s, 0.004);
+      ribbon(P, 'dark', hull, 'x', [[-2.2, 0.55], [-2.2, 1.85]], 0.02, s, 0.004);
+    }
+    pad(P, hull, 0, 0.85, 'front', 0.8, 0.4, 'dark', 0.05);
+    slats(P, hull, 0, 0.85, 'front', 0.76, 4, 0.06, 'carbon');
+    bumperBar(P, hull, 'front', 0.36, 0.045, 'carbon', 0.03, 0.9);
+    bumperBar(P, hull, 'rear', 0.36, 0.045, 'carbon', 0.03, 0.9);
+    // roof rack and rear doors seam
+    for (const s of [-1, 1]) P.add('carbon', tube([[s * 0.8, 2.08, 1.0], [s * 0.8, 2.1, -1.8]], 0.02, 16, 6));
+    for (const z of [-1.2, -0.2, 0.8]) P.add('carbon', cyl(0.018, 0.018, 1.6, 6).rotateZ(PI / 2), M([0, 2.1, z]));
+    P.add('dark', rbox(0.02, 1.4, 1.9, 0.01), M([0, 1.2, -2.2]));
+  },
+};
+
+// ------------------------------------------------------------ Halo / buggy / trike bodies with custom structure
+// Jackal Buggy: open-wheel dune buggy on a roll cage (no hull; floor, nose, cage and wheels only)
+function buggyCar(P) {
+  const L = 3.0, W = 1.9, Rw = 0.44, ww = 0.36, wheelX = 0.98, zf = 1.2, zr = -1.12;
+  P.add('paint', rbox(1.3, 0.1, 2.5, 0.04), M([0, 0.5, -0.1]));
+  for (const s of [-1, 1]) {
+    P.add('paint', rbox(0.1, 0.36, 2.3, 0.04), M([s * 0.66, 0.66, -0.3]));
+    P.add('carbon', rbox(0.12, 0.05, 2.4, 0.02), M([s * 0.7, 0.44, -0.1]));
+    for (const z of [zf, zr]) P.add('paint', rbox(0.2, 0.04, 0.8, 0.02), M([s * wheelX, Rw + 0.42, z]));
+    P.add('chrome', cyl(0.045, 0.045, 1.0, 10), M([s * 0.8, 0.9, -0.7])); // side exhaust pipes
+    P.add('chrome', cyl(0.05, 0.05, 0.04, 10), M([s * 0.8, 1.41, -0.7]));
+    P.add('lightW', cyl(0.07, 0.07, 0.04, 12).rotateX(PI / 2), M([s * 0.45, 0.66, 1.84]));
+    P.add('lightR', cyl(0.06, 0.06, 0.04, 12).rotateX(PI / 2), M([s * 0.5, 0.7, -1.52]));
+    // roll cage: door-height hoops and diagonal bars
+    P.add('chrome', tube([[s * 0.6, 0.5, 0.6], [s * 0.6, 1.45, 0.1], [s * 0.6, 1.5, -0.9]], 0.035, 16, 8));
+    P.add('chrome', tube([[s * 0.6, 0.5, -0.9], [s * 0.6, 1.5, -0.9]], 0.03, 8, 6));
+  }
+  P.add('chrome', tube([[-0.6, 1.45, 0.1], [0, 1.5, 0.1], [0.6, 1.45, 0.1]], 0.035, 12, 8));
+  P.add('chrome', tube([[-0.6, 1.5, -0.9], [0, 1.55, -0.9], [0.6, 1.5, -0.9]], 0.035, 12, 8));
+  P.add('chrome', tube([[-0.6, 0.9, 0.6], [0, 0.9, 0.6], [0.6, 0.9, 0.6]], 0.03, 8, 6));
+  P.add('dark', rbox(1.1, 0.08, 0.12, 0.02), M([0, 1.56, 0.1]));
+  P.add('lightA', rbox(1.0, 0.04, 0.05, 0.01), M([0, 1.6, 0.1]));
+  // nose cowl + windscreen
+  P.add('paint', rbox(1.1, 0.2, 0.8, 0.06), M([0, 0.62, 1.4]));
+  P.add('paint', rbox(1.0, 0.16, 0.5, 0.05), M([0, 0.84, 0.75], [-0.4, 0, 0]));
+  P.add('glass', rbox(0.98, 0.36, 0.02, 0.01), M([0, 1.04, 0.5], [-0.55, 0, 0]));
+  P.add('accent', rbox(0.9, 0.04, 0.9, 0.01), M([0, 0.74, 1.4]));
+  // seats + driver
+  seat(P, 0, 0.62, -0.3, 0.5, -0.1);
+  driverCar(P, { ty: 0.92, tz: -0.35, hy: 1.02, hz: 0.3 });
+  // rear: spare jerry can and tail
+  P.add('accent', rbox(0.26, 0.42, 0.18, 0.04), M([0.5, 0.9, -1.4]));
+  P.add('dark', new THREE.TorusGeometry(0.32, 0.06, 8, 20), M([-0.45, 0.98, -1.5]));
+  return {
+    L, W, Rw, ww, wheelX, wheelZf: zf, wheelZr: zr,
+    head: { pos: [0, 1.2, -0.35], helmetR: 0.2 },
+    steer: { pos: [0, 0.98, 0.32], tilt: -0.9, r: 0.17 },
+    exhaust: [new V3(0.8, 1.42, -0.7)],
+    numberSpot: { pos: [0, 0.745, 1.0], rot: 0, size: 0.28 },
+    stripes: [[[1.6, 0.73], [0.6, 0.745], [-0.4, 0.745]]],
+    rim: 'offroad', rimMat: 'rimDark', hull: null,
+  };
+}
+
+// Tri-Ryder: single-front-wheel three-wheeler in a bubble pod. Wheel list is custom (3 wheels).
+function trikeCar(P) {
+  const L = 2.9, W = 1.5, Rw = 0.3, ww = 0.22, xr = 0.68, zf = 1.25, zr = -0.85;
+  P.add('carbon', rbox(0.9, 0.06, 2.6, 0.02), M([0, 0.4, 0.2]));
+  P.add('carbon', cyl(0.03, 0.03, xr * 2, 8).rotateZ(PI / 2), M([0, 0.4, zr]));
+  P.add('metal', cyl(0.03, 0.03, 0.3, 8), limbMatrix([0, 0.42, zf], [0, 0.4, zf - 0.2]));
+  const pod = new Loft({
+    z0: -1.45, z1: 1.5,
+    top: curve([[-1.45, 0.82], [-0.9, 1.04], [0.0, 1.1], [0.9, 1.02], [1.3, 0.88], [1.5, 0.74]]),
+    bot: curve([[-1.45, 0.7], [0, 0.66], [1.5, 0.7]]),
+    hw: curve([[-1.45, 0.4], [-0.9, 0.66], [-0.1, 0.72], [0.8, 0.66], [1.3, 0.5], [1.5, 0.3]]),
+    nTop: 2.4, nBot: 3.2, r0: 0.45, r1: 0.4, ew: 0.5, eh: 0.3,
+  });
+  P.add('paint', pod.geometry({ nz: 70, nr: 40 }).main);
+  P.add('glass', ellipsoid(0.52, 0.34, 0.8, 24, 14).translate(0, 1.0, 0.05));
+  P.add('carbon', ellipsoid(0.3, 0.05, 0.6, 14, 8).translate(0, 0.66, -0.1)); // floor pan under canopy
+  seat(P, 0, 0.72, -0.25, 0.5, -0.1);
+  driverCar(P, { ty: 0.98, tz: -0.1, hy: 1.1, hz: 0.5 });
+  for (const s of [-1, 1]) {
+    lampRound(P, pod, s * 0.3, 0.8, 'front', 0.07, 'lightW', 'carbon');
+    tailCluster(P, pod, s * 0.4, 0.8, 'rear', 0.22, 0.07, -s * 0.05);
+    ribbon(P, 'accent', pod, 'x', [[-1.2, 0.84], [0.0, 0.82], [1.2, 0.8]], 0.06, s, 0.004);
+  }
+  P.add('accent', rbox(0.05, 0.3, 0.5, 0.02), M([0, 1.02, -1.2], [-0.2, 0, 0])); // tail fin
+  P.add('chrome', cyl(0.02, 0.02, 0.4, 6), limbMatrix([0, 0.7, zf - 0.1], [0, 0.95, 0.85])); // front fork
+  return {
+    L, W, Rw, ww, wheelX: xr, wheelZf: zf, wheelZr: zr,
+    wheels: [
+      { x: 0, y: Rw, z: zf, R: Rw, w: ww, front: true },
+      { x: xr, y: Rw, z: zr, R: Rw, w: ww, front: false }, { x: -xr, y: Rw, z: zr, R: Rw, w: ww, front: false },
+    ],
+    head: { pos: [0, 1.1, -0.1], helmetR: 0.2 },
+    steer: { pos: [0, 1.0, 0.52], tilt: -0.9, r: 0.16 },
+    exhaust: [new V3(0, 0.6, -1.55)],
+    numberSpot: { pos: [0, 0.95, -0.9], rot: 0, size: 0.26 },
+    stripes: [],
+    rim: 'turbine', rimMat: 'rimDark', hull: pod,
+  };
+}
+
+// Spec-driven garage cars (buildCar) and the two custom-structure bodies.
+const GARAGE_SPECS = {
+  brawler: brawlerSpec, marauder: marauderSpec, kestrel: kestrelSpec, zephyr: zephyrSpec, vortex: vortexSpec, fennec: fennecSpec, mesa: mesaSpec,
+  hopper: hopperSpec, trailhound: trailhoundSpec, belle: belleSpec, ember: emberSpec, sheriff: sheriffSpec, titan: titanSpec,
+  bulwark: bulwarkSpec, sovereign: sovereignSpec, halo: haloSpec, corona: coronaSpec, courier: courierSpec,
+};
 function garageCar(P, model) {
-  const spec = { brawler: brawlerSpec, marauder: marauderSpec, kestrel: kestrelSpec, zephyr: zephyrSpec, vortex: vortexSpec, fennec: fennecSpec, mesa: mesaSpec }[model];
-  return buildCar(P, spec);
+  if (model === 'buggy') return buggyCar(P);
+  if (model === 'trike') return trikeCar(P);
+  return buildCar(P, GARAGE_SPECS[model]);
 }
 
 // ============================================================ public API
@@ -1478,7 +1939,7 @@ function getBlueprint(id) {
 
 const MAT_FOR_KEY = (S, M_) => ({
   paint: M_.paint, accent: M_.accent, carbon: S.carbon, metal: S.metal, chrome: S.chrome, glass: S.glass,
-  lightW: S.lightW, lightR: S.lightR, lightA: S.lightA, interior: S.interior, dark: S.dark, suit: M_.suit,
+  lightW: S.lightW, lightR: S.lightR, lightA: S.lightA, lightB: S.lightB, interior: S.interior, dark: S.dark, suit: M_.suit,
   stripe: M_.stripe, rim: S.metal, hub: M_.accent, disc: S.carbon, lens: S.lens, leather: S.leather,
 });
 
@@ -1619,6 +2080,7 @@ export function createVehicle(vehicleId, { color = '#e0243a', accent = '#ffd23f'
 
   return {
     root, body, wheels, head, steerWheel: col, flames, shield, size: bp.size, id: vehicleId, kind: bp.kind,
+    roofY: VEHICLE_BY_ID[vehicleId]?.look?.roofY ?? null,
     headBase: new V3(...bp.head.pos), flameMat, flameCore, helmet, glow,
   };
 }

@@ -422,6 +422,7 @@ export class Race {
 
     // --- integrate
     k.x += k.vx * dt; k.z += k.vz * dt;
+    if (T.obstacles.length) this.collideObstacles(k);   // arena cover (see collideObstacles)
 
     // --- track locate, walls, progress
     let loc = T.locate(k.x, k.z, k.idx, 30);
@@ -711,6 +712,24 @@ export class Race {
           b.vx += (nx * imp) / mb; b.vz += (nz * imp) / mb;
           if (-rv > 3 && a.bumpT <= 0 && b.bumpT <= 0) { a.bumpT = b.bumpT = 0.3; this.emit('bump', { a: a.id, b: b.id, power: -rv, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }); }
         }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- kart vs arena cover (track.obstacles)
+  // Push the kart out of any obstacle it overlaps, reflect the into-obstacle velocity with a little bounce,
+  // and scrub speed on a real impact. Sliding along a face only reflects the normal part, so it costs no speed.
+  collideObstacles(k) {
+    const T = this.track;
+    for (let pass = 0; pass < 2; pass++) {
+      const c = T.obstacleContact(k.x, k.z, k.P.radius, k.y || 0);
+      if (!c) return;
+      k.x += c.nx * c.depth; k.z += c.nz * c.depth;
+      const vn = k.vx * c.nx + k.vz * c.nz;
+      if (vn < 0) {
+        k.vx -= c.nx * vn * 1.35; k.vz -= c.nz * vn * 1.35;
+        if (vn < -1.5) { k.vx *= 0.85; k.vz *= 0.85; }
+        if (-vn > 4.5 && k.wallHit <= 0) { k.wallHit = 0.25; k.stats.wallHits++; this.emit('wall', { id: k.id, power: -vn }); }
       }
     }
   }

@@ -328,8 +328,9 @@ function pill(g, x, y, text, bg, fg, size = 10, border) {
 
 // ------------------------------------------------------------------ main painter
 // Map style per scene look (new maps reuse an existing painter, except the foundry floor).
-const MAP_STYLE = { crater: 'desert', skyport: 'beach', foundry: 'foundry' };
-const BARRIER = { foundry: ['#7f8694', '#ff9a2e'], stadium: ['#d8e0f0', '#e03a4a'], desert: ['#c9965a', '#a8733c'], winter: ['#f2f8ff', '#b8cde8'], beach: ['#fff4dc', '#e8c58a'], forest: ['#7a5a38', '#5a4028'], city: ['#9aa6c8', '#6a76a0'], town: ['#e8e0d0', '#b5472f'] };
+const MAP_STYLE = { crater: 'desert', skyport: 'beach', foundry: 'foundry', colosseum: 'desert', junkyard: 'foundry', orbital: 'foundry', frozenlake: 'winter', pirate: 'beach', reactor: 'foundry' };
+const BARRIER = { foundry: ['#7f8694', '#ff9a2e'], stadium: ['#d8e0f0', '#e03a4a'], desert: ['#c9965a', '#a8733c'], winter: ['#f2f8ff', '#b8cde8'], beach: ['#fff4dc', '#e8c58a'], forest: ['#7a5a38', '#5a4028'], city: ['#9aa6c8', '#6a76a0'], town: ['#e8e0d0', '#b5472f'],
+  colosseum: ['#e7dcc4', '#b8572a'], junkyard: ['#8a8f96', '#ffb020'], orbital: ['#dfe8f5', '#3fb8ff'], frozenlake: ['#eef8ff', '#9fe0ff'], pirate: ['#f3e3b8', '#8a5a2b'], reactor: ['#5b6372', '#ff7a1a'] };
 
 export function mapCanvas(trackId, w = 640, h = 400, { numbers = true, labels = true, dpr = 2, scenery: sceneryOn = true } = {}) {
   const t = getTrack(trackId), look = t.def.look || t.theme, theme = MAP_STYLE[look] || (t.theme in BARRIER ? t.theme : 'stadium'), W = Math.round(w * dpr), H = Math.round(h * dpr);
@@ -353,7 +354,7 @@ export function mapCanvas(trackId, w = 640, h = 400, { numbers = true, labels = 
   const stroke = (pts, closed) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); if (closed) g.closePath(); g.stroke(); };
   g.lineJoin = 'round'; g.lineCap = 'round';
   const centre = lanePts(0), rwp = rw * s, bw = Math.max(2.4, 1.7 * s);
-  const [b1, b2] = BARRIER[theme];
+  const [b1, b2] = BARRIER[look] || BARRIER[theme];
   // drop shadow
   g.save(); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 10; g.shadowOffsetX = 2; g.shadowOffsetY = 4; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = rwp + bw * 2 + 2; stroke(centre, true); g.restore();
   // barriers
@@ -389,6 +390,17 @@ export function mapCanvas(trackId, w = 640, h = 400, { numbers = true, labels = 
   g.fillStyle = 'rgba(255,255,255,.65)';
   for (let i = 30; i < N - 10; i += Math.round(N / 10)) { const [x, y] = L.P(i), [x2, y2] = L.P(i + 3), a = Math.atan2(y2 - y, x2 - x); g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(5.5, 0); g.lineTo(-3, -5); g.lineTo(-0.5, 0); g.lineTo(-3, 5); g.closePath(); g.fill(); g.restore(); }
   dbg('arrows');
+  // arena cover at its true footprint (boxes via their corners), with a drop shadow
+  if (t.obstacles && t.obstacles.length) {
+    g.save(); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 5; g.shadowOffsetY = 2; g.fillStyle = '#1b1f2a'; g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 1;
+    for (const o of t.obstacles) {
+      g.beginPath();
+      if (o.type === 'circle') { const [px, py] = L.W(o.x, o.z); g.arc(px, py, Math.max(1.2, o.r * s), 0, 7); }
+      else [[-o.hw, -o.hd], [o.hw, -o.hd], [o.hw, o.hd], [-o.hw, o.hd]].forEach(([u, v], k) => { const [px, py] = L.W(o.x + o.ax * u + o.bx * v, o.z + o.az * u + o.bz * v); k ? g.lineTo(px, py) : g.moveTo(px, py); });
+      g.closePath(); g.fill(); g.shadowBlur = 0; g.stroke();
+    }
+    g.restore();
+  }
   // racing line
   const rl = racingLineOffsets(t);
   for (let q = 0; q < 3; q++) { const pts = []; for (let i = sb[q]; i <= sb[q + 1]; i += 2) pts.push(L.P(i, rl[i % N]));

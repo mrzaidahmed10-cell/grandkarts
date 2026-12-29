@@ -3,7 +3,7 @@ import { $, $$, esc } from './helpers.js';
 import { ICON } from './icons.js';
 import { store } from '../store.js';
 import { trackIcon } from './thumbs.js';
-import { RACE_TRACKS } from '../core/tracks.js';
+import { RACE_TRACKS, ARENA_TRACKS } from '../core/tracks.js';
 import { DIFFICULTIES } from '../core/skill.js';
 import { COMBAT_MODES, WEAPONS } from '../core/combat.js';
 
@@ -18,7 +18,7 @@ export const screens4 = {
   screenCombat() {
     this.setBack(() => this.screenMenu()); this.demoOff?.();
     const o = this.copts ||= { mode: 'dm', track: 'crater', bots: 7, difficulty: 'auto', weather: 'auto' };
-    const arena = RACE_TRACKS.filter((t) => t.arena), circuits = RACE_TRACKS.filter((t) => !t.arena);
+    const arena = ARENA_TRACKS, circuits = RACE_TRACKS;
     const draw = () => {
       const M = COMBAT_MODES[o.mode], list = M.race ? circuits : [...arena, ...circuits];
       if (!list.some((t) => t.id === o.track)) o.track = list[0].id;
@@ -31,8 +31,8 @@ export const screens4 = {
           <div class="maplist">${list.map((t) => `<button class="mrow ${o.track === t.id ? 'sel' : ''}" data-tr="${t.id}">${trackIcon(t.id, 40)}<span class="mn"><b>${esc(t.name)}</b><small>${t.arena ? 'arena' : esc(t.theme)}</small></span></button>`).join('')}</div>
           <div class="lbl">BOTS</div><div class="opts">${[3, 5, 7].map((n) => `<button class="opt ${o.bots === n ? 'on' : ''}" data-b="${n}">${n}</button>`).join('')}</div>
           <div class="lbl">BOT DIFFICULTY</div><div class="opts">${DIFFICULTIES.map((d) => `<button class="opt ${o.difficulty === d.id ? 'on' : ''}" data-d="${d.id}">${d.id === 'auto' ? 'Auto' : d.name}</button>`).join('')}</div><div class="dim small">${DIFFICULTIES.find((d) => d.id === o.difficulty).blurb}</div>
-          <div class="lbl">ARSENAL</div>
-          <div class="cb-weps">${WEAPONS.map((w, i) => `<div style="--c:${w.color}"><kbd>${i + 1}</kbd><b>${w.name}</b><small>${w.desc}</small></div>`).join('')}</div>
+          <div class="lbl">ARSENAL <small>${WEAPONS.length} weapons · keys 1–9, then swap with next/prev</small></div>
+          <div class="cb-weps">${WEAPONS.map((w, i) => `<div style="--c:${w.color}"><kbd>${i < 9 ? i + 1 : '+'}</kbd><b>${w.name}</b><em class="tier">${w.tier}</em><small>${w.desc}</small></div>`).join('')}</div>
         </div>
       </div>
       <div class="foot"><button class="btn big primary" id="go">Start ${M.name}</button></div>`;

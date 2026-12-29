@@ -50,7 +50,7 @@ class App {
     $('#tc-pause').addEventListener('click', () => this.raceCtl && (this.paused ? this.hidePause() : this.showPause()));
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.raceCtl && !this.paused && this.game.mode === 'race') this.showPause(); });
     addEventListener('pointerdown', () => { this.audio.ensure(); }, { passive: true });
-    addEventListener('keydown', (e) => { if (e.code === 'KeyV' && !e.repeat && this.raceCtl && !this.paused && !this.finishedUi && this.game.mode === 'race') this.nextCamera(); this.menuKeys(e); });
+    addEventListener('keydown', (e) => { if ((this.game.input?.binds?.camera || ['KeyV']).includes(e.code) && !e.repeat && this.raceCtl && !this.paused && !this.finishedUi && this.game.mode === 'race') this.nextCamera(); this.menuKeys(e); });
     let lastHover = null;
     this.root.addEventListener('pointerover', (e) => { if (e.pointerType === 'touch') return; const b = e.target.closest('.btn,.mitem,.opt,.tile,button'); if (b && b !== lastHover) { lastHover = b; this.audio.sfx('ui-hover'); } });
     $('#tc-cam')?.addEventListener('click', () => this.raceCtl && !this.paused && this.nextCamera());

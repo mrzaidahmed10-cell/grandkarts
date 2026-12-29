@@ -24,6 +24,72 @@ function roundRectCtrl(HX, HZ, R, arcN = 4) { // straights + quarter-circle corn
   return P.map(([x, z]) => [+x.toFixed(1), +z.toFixed(1)]);
 }
 
+// ---- arena layout helpers (run once at load; the results are plain data stored on the def) -----------------
+// n samples spaced evenly by arc length around a closed control polygon (phase in [0,1) slides them along the loop).
+function polyPts(ctrl, n, phase = 0) {
+  const m = ctrl.length, L = [0];
+  for (let i = 0; i < m; i++) { const a = ctrl[i], b = ctrl[(i + 1) % m]; L.push(L[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+  const tot = L[m], out = [];
+  for (let k = 0; k < n; k++) {
+    const s = (((k + phase) / n) % 1) * tot; let i = 0;
+    while (i < m - 1 && L[i + 1] < s) i++;
+    const a = ctrl[i], b = ctrl[(i + 1) % m], t = (s - L[i]) / (L[i + 1] - L[i] || 1);
+    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+    out.push({ x: a[0] + dx * t, z: a[1] + dz * t, tx: dx / l, tz: dz / l, h: Math.atan2(dx, dz) });
+  }
+  return out;
+}
+const polyLen = (ctrl) => { let s = 0; for (let i = 0; i < ctrl.length; i++) { const a = ctrl[i], b = ctrl[(i + 1) % ctrl.length]; s += Math.hypot(b[0] - a[0], b[1] - a[1]); } return s; };
+// a point `lane` metres to the side of a sample (same sign convention as Track.pointAt: right = (-tz, tx))
+const sideOf = (p, lane) => ({ x: +(p.x - p.tz * lane).toFixed(2), z: +(p.z + p.tx * lane).toFixed(2), h: p.h });
+const circ = (q, r, top, kind) => ({ type: 'circle', x: q.x, z: q.z, r, top, kind });
+const boxAt = (q, w, d, top, kind) => ({ type: 'box', x: q.x, z: q.z, w, d, h: q.h, top, kind }); // w across the lane, d along it
+const clearOf = (q, obs, m) => obs.every((o) => { const d = Math.hypot(q.x - o.x, q.z - o.z); return d >= (o.type === 'circle' ? o.r : Math.max(o.w, o.d) / 2) + m; });
+// kart start / respawn points: lane offset from the centre line, dropped where they would sit inside cover
+const spawnsFor = (ctrl, obs, n, phase, lane = 0) => polyPts(ctrl, n, phase).map((p) => sideOf(p, lane)).filter((q) => clearOf(q, obs, 6)).map((q) => ({ x: q.x, z: q.z, h: q.h }));
+// item boxes at these centre-line samples (layoutPickups turns them into single-lane rows)
+const itemsFor = (ctrl, obs, n, phase, lane = 0) => polyPts(ctrl, n, phase).map((p) => sideOf(p, lane)).filter((q) => clearOf(q, obs, 4)).map((q) => [q.x, q.z]);
+
+// ---- arena layouts ----------------------------------------------------------------------------------------
+const COL_C = ringCtrl(24, 186, 186, 0);                         // Colosseum: circular sand pit
+const COL_OBS = [
+  ...polyPts(COL_C, 16, 0.5).map((p) => circ(sideOf(p, -34), 3.2, 9, 'pillar')),
+  ...polyPts(COL_C, 8, 0.25).map((p) => boxAt(sideOf(p, 36), 3, 12, 2.6, 'rubble')),
+];
+const JY_C = roundRectCtrl(170, 200, 95, 5);                      // Junkyard: rounded yard loop
+const JY_OBS = [
+  ...polyPts(JY_C, 16, 0).map((p, k) => boxAt(sideOf(p, k % 2 ? 22 : -22), 4.4, 2.2, 2.6, 'car')),
+  ...polyPts(JY_C, 6, 0.5).map((p) => circ(sideOf(p, 0), 1.6, 3.2, 'tyres')),
+];
+const OR_C = roundRectCtrl(160, 120, 70, 6);                      // Orbital Dock: station hangar loop
+const OR_OBS = [
+  ...polyPts(OR_C, 8, 0).map((p) => circ(sideOf(p, 18), 3, 7, 'pylon')),
+  ...polyPts(OR_C, 8, 0.5).map((p) => boxAt(sideOf(p, -20), 5.8, 2.8, 3.6, 'crate')),
+];
+const FL_C = ringCtrl(24, 196, 150, 0.04);                        // Frozen Lake: ring of ice around a cracked island
+const FL_OBS = [
+  ...polyPts(FL_C, 16, 0).map((p) => circ(sideOf(p, -30), 3.4, 10, 'icePillar')),
+  ...polyPts(FL_C, 8, 0.5).map((p) => circ(sideOf(p, 28), 4.5, 3.5, 'boulder')),
+];
+const PC_C = ringCtrl(26, 200, 170, 0);                           // Pirate Cove: sand spit around a lagoon
+const PC_OBS = [
+  ...polyPts(PC_C, 14, 0).map((p) => boxAt(sideOf(p, -26), 3.4, 3.4, 2.6, 'crate')),
+  ...polyPts(PC_C, 18, 0.5).map((p) => circ(sideOf(p, 24), 1.2, 1.8, 'barrel')),
+];
+const RX_C = ringCtrl(24, 172, 172, 0);                           // Reactor Core: deck around a glowing pit
+const RX_OBS = [
+  ...polyPts(RX_C, 12, 0).map((p) => circ(sideOf(p, -28), 4.2, 6, 'tank')),
+  ...polyPts(RX_C, 12, 0.5).map((p) => boxAt(sideOf(p, 28), 4.2, 1.8, 2.4, 'console')),
+];
+// Existing arenas gain cover too: crater wrecks, foundry columns and ladles.
+const CR_C = ringCtrl(20, 228, 200, 0.03);
+const CR_OBS = polyPts(CR_C, 12, 0).map((p, k) => boxAt(sideOf(p, k % 2 ? 30 : -30), 1.9, 4.1, 2.0, 'wreck'));
+const FD_C = roundRectCtrl(150, 215, 110, 8);
+const FD_OBS = [
+  ...polyPts(FD_C, 8, 0).map((p) => circ(sideOf(p, -34), 1.8, 14, 'column')),
+  ...polyPts(FD_C, 8, 0.5).map((p) => circ(sideOf(p, 36), 2.8, 2.2, 'ladle')),
+];
+
 export const TRACK_DEFS = [
   {
     id: 'apex', name: 'Apex Stadium', theme: 'stadium', laps: 3, width: 26, wallGap: 4,
@@ -93,14 +159,52 @@ export const TRACK_DEFS = [
     blurb: 'A wide-open impact bowl around a ruined butte. Drive the whole ring; no walls in the middle.',
     difficulty: 2, itemRows: 6, pads: 4,
     zones: [{ type: 'sand', u: 0.55, len: 90 }],
-    ctrl: ringCtrl(20, 228, 200, 0.03),
+    ctrl: CR_C, obstacles: CR_OBS, spawns: spawnsFor(CR_C, CR_OBS, 20, 0.5), itemPoints: itemsFor(CR_C, CR_OBS, 12, 0),
   },
   {
     id: 'foundry', name: 'Neon Foundry', theme: 'town', look: 'foundry', arena: true, laps: 2, width: 118, wallGap: 7,
     blurb: 'An indoor steel mill at night: furnace glow, catwalks and a wide loop around the crane bay.',
     difficulty: 3, itemRows: 6, pads: 4,
     zones: [{ type: 'wet', u: 0.3, len: 70 }],
-    ctrl: roundRectCtrl(150, 215, 110, 8),
+    ctrl: FD_C, obstacles: FD_OBS, spawns: spawnsFor(FD_C, FD_OBS, 16, 0.25), itemPoints: itemsFor(FD_C, FD_OBS, 12, 0),
+  },
+  {
+    id: 'colosseum', name: 'Colosseum', theme: 'desert', look: 'colosseum', arena: true, laps: 2, width: 118, wallGap: 6,
+    blurb: 'A circular sand pit under tiered stone stands. Sixteen pillars and broken rubble walls make the cover.',
+    difficulty: 2, itemRows: 6, pads: 4, zones: [],
+    ctrl: COL_C, obstacles: COL_OBS, spawns: spawnsFor(COL_C, COL_OBS, 24, 0.5, 8), itemPoints: itemsFor(COL_C, COL_OBS, 12, 0),
+  },
+  {
+    id: 'junkyard', name: 'Junkyard Derby', theme: 'town', look: 'junkyard', arena: true, laps: 2, width: 112, wallGap: 6,
+    blurb: 'A scrapyard after dark: lanes of crushed cars, tyre stacks and cranes over the crusher yard.',
+    difficulty: 3, itemRows: 6, pads: 4, zones: [{ type: 'sand', u: 0.6, len: 60 }],
+    ctrl: JY_C, obstacles: JY_OBS, spawns: spawnsFor(JY_C, JY_OBS, 20, 0.25), itemPoints: itemsFor(JY_C, JY_OBS, 12, 0.25),
+  },
+  {
+    id: 'orbital', name: 'Orbital Dock', theme: 'city', look: 'orbital', arena: true, laps: 2, width: 96, wallGap: 5,
+    blurb: 'A station hangar with a glass floor. Shuttle pylons and cargo crates, and a planet turning far below.',
+    difficulty: 3, itemRows: 6, pads: 4, zones: [],
+    ctrl: OR_C, obstacles: OR_OBS, spawns: spawnsFor(OR_C, OR_OBS, 20, 0), itemPoints: itemsFor(OR_C, OR_OBS, 12, 0.25),
+  },
+  {
+    id: 'frozen', name: 'Frozen Lake', theme: 'winter', look: 'frozenlake', arena: true, laps: 2, width: 124, wallGap: 5,
+    blurb: 'A frozen lake with a cracked island in the middle. Ice pillars and boulders, and grip that comes and goes.',
+    difficulty: 3, itemRows: 6, pads: 4,
+    zones: [{ type: 'ice', u: 0, len: polyLen(FL_C) / 2 }, { type: 'ice', u: 0.5, len: polyLen(FL_C) / 2 }],
+    ctrl: FL_C, obstacles: FL_OBS, spawns: spawnsFor(FL_C, FL_OBS, 24, 0), itemPoints: itemsFor(FL_C, FL_OBS, 12, 0.25),
+  },
+  {
+    id: 'pirate', name: 'Pirate Cove', theme: 'beach', look: 'pirate', arena: true, laps: 2, width: 112, wallGap: 6,
+    blurb: 'A sand spit around a lagoon with a wrecked galleon. Crate piles, powder barrels and a shallow shore.',
+    difficulty: 2, itemRows: 6, pads: 4,
+    zones: [{ type: 'wet', u: 0.25, len: 60 }],
+    ctrl: PC_C, obstacles: PC_OBS, spawns: spawnsFor(PC_C, PC_OBS, 26, 0.5), itemPoints: itemsFor(PC_C, PC_OBS, 12, 0.25),
+  },
+  {
+    id: 'reactor', name: 'Reactor Core', theme: 'city', look: 'reactor', arena: true, laps: 2, width: 112, wallGap: 6,
+    blurb: 'A reactor deck around a glowing core pit. Coolant tanks and control consoles give cover.',
+    difficulty: 4, itemRows: 6, pads: 4, zones: [],
+    ctrl: RX_C, obstacles: RX_OBS, spawns: spawnsFor(RX_C, RX_OBS, 24, 0.25), itemPoints: itemsFor(RX_C, RX_OBS, 12, 0.25),
   },
   {
     id: 'skyport', name: 'Skyport Circuit', theme: 'town', look: 'skyport', laps: 3, width: 26, wallGap: 12,
@@ -141,7 +245,9 @@ export function getTrack(id) {
   return t;
 }
 
-export const RACE_TRACKS = TRACK_DEFS.filter((t) => !t.hidden);
+// Circuits only: quick race, cups, lobby race picker, demo and the race sim. Arenas are combat-only (see ARENA_TRACKS).
+export const RACE_TRACKS = TRACK_DEFS.filter((t) => !t.hidden && !t.arena);
+export const ARENA_TRACKS = TRACK_DEFS.filter((t) => t.arena);
 
 // Pick straight-ish stretches for item rows and boost pads; assign hazard zones.
 function layoutPickups(t) {
@@ -163,7 +269,9 @@ function layoutPickups(t) {
     return best;
   };
   t.itemRows = [];
-  for (let k = 0; k < (def.itemRows || 0); k++) {
+  if (def.itemPoints) { // arenas: hand-checked open spots (one lane each; race.js keeps every other row)
+    for (const [x, z] of def.itemPoints) { const loc = t.locate(x, z, -1); t.itemRows.push({ idx: loc.idx, lanes: [+loc.off.toFixed(2)] }); }
+  } else for (let k = 0; k < (def.itemRows || 0); k++) {
     const u = 0.06 + (k / def.itemRows) * 0.92;
     t.itemRows.push({ idx: bestNear(u), lanes: k % 2 ? [-8, 0, 8] : [-4, 4] });
   }

@@ -250,3 +250,213 @@ export function rockLo(seed = 0, c0 = '#8a8a92', c1 = '#c4c4cc', stretch = 1) {
   g.computeVertexNormals();
   return g;
 }
+
+// ================================================================ COMBAT ARENAS
+// Cover factories. Each one matches its collision footprint from tracks.js: circles are centred on the origin with
+// radius r, and boxes are built along local x (across the lane, w) and local z (along it, d), so placing them with
+// ry = heading lines up exactly. Multi-part cover returns { solid, glow }; glow uses the shared emissive material.
+const stone = (base, lo, s = 0.4) => (x, y, z) => lerpColor(base, lo, 0.2 + 0.6 * noise2(x * s + y * 0.3, z * s));
+
+// Colosseum: ruined drum pillar, footprint radius 3.2.
+export function ruinPillar(seed = 1) {
+  const b = new GeoBuilder(), st = stone('#dccbaa', '#a08c6a', 0.5);
+  b.add(cyl(3.2, 3.2, 0.8, 16), '#b9a888', { pos: [0, 0.4, 0] });
+  b.add(cyl(2.7, 2.85, 6.6, 16), st, { pos: [0, 4.1, 0] });
+  for (let k = 0; k < 3; k++) b.add(cyl(2.92, 2.92, 0.3, 16), '#9c8a6c', { pos: [0, 2.2 + k * 2.1, 0] });
+  b.add(cyl(2.65, 2.5, 1.5, 16), '#e4d4b2', { pos: [0, 8.0, 0] });
+  b.add(box(3.2, 1.0, 2.4), '#c6b28e', { pos: [0.3, 8.9, 0], rot: [0, 0.4, 0.08] });
+  return b.build();
+}
+
+// Colosseum: broken wall, footprint 3 x 12 (blocks along z), two courses, 2.6 m high.
+export function rubbleWall(seed = 1) {
+  const b = new GeoBuilder(), st = stone('#cdb48c', '#8e7858', 0.6);
+  for (const z of [-4.5, -1.5, 1.5, 4.5]) b.add(box(2.9, 1.3, 2.9), st, { pos: [0, 0.65, z], rot: [0, (noise2(z + seed, 1) - 0.5) * 0.12, 0] });
+  for (const z of [-3, 0, 3]) b.add(box(2.7, 1.3, 2.8), st, { pos: [0.1, 1.95, z], rot: [0, (noise2(z, seed) - 0.5) * 0.2, 0] });
+  return b.build();
+}
+
+// Colosseum: the broken-pillar-and-plinth monument in the middle of the pit (visual only).
+export function plinthObelisk() {
+  const b = new GeoBuilder(), st = stone('#e2d2b0', '#b2a082', 0.3);
+  b.add(box(12, 1.2, 12), st, { pos: [0, 0.6, 0] });
+  b.add(box(9, 1.2, 9), st, { pos: [0, 1.8, 0] });
+  b.add(box(6.5, 1.2, 6.5), st, { pos: [0, 3.0, 0] });
+  b.add(cyl(1.9, 2.2, 12, 4).rotateY(PI / 4), '#d8c7a4', { pos: [0, 9.6, 0] });
+  b.add(cyl(0.2, 1.1, 2.2, 4).rotateY(PI / 4), '#f0e2c0', { pos: [0, 16.8, 0] });
+  return b.build();
+}
+
+// Colonnade column for the stands (14 m, unit footprint).
+export function colonnadeColumn() {
+  const b = new GeoBuilder();
+  b.add(box(2.4, 0.8, 2.4), '#e9dcc2', { pos: [0, 0.4, 0] });
+  b.add(cyl(0.95, 1.05, 12.2, 14), '#ddd0b6', { pos: [0, 7.1, 0] });
+  b.add(cyl(1.25, 1.0, 0.8, 14), '#efe4cf', { pos: [0, 13.5, 0] });
+  b.add(box(2.6, 0.6, 2.6), '#efe4cf', { pos: [0, 14.2, 0] });
+  return b.build();
+}
+
+// Junkyard: crushed car stack, footprint 4.4 x 2.2, top 2.6. Colour from the seed.
+export function crushedCar(seed = 1) {
+  const b = new GeoBuilder(), pal = ['#7a4a34', '#4d5560', '#8a3b2a', '#5c6b58', '#7d7a4e', '#2f3b52'], paint = pal[seed % pal.length];
+  const rust = (x, y, z) => lerpColor(paint, '#3b2a22', 0.25 + 0.5 * noise2(x * 0.9 + seed, z * 0.9 + y));
+  b.add(box(4.4, 1.2, 2.2), rust, { pos: [0, 0.6, 0] });
+  b.add(box(4.2, 1.2, 2.1), rust, { pos: [0.05, 1.8, 0] });
+  b.add(box(2.9, 0.2, 1.8), '#1d2026', { pos: [-0.2, 2.5, 0] });
+  return b.build();
+}
+
+// Junkyard: tyre pile, radius 1.6, about 3.2 m high.
+export function tyrePile() {
+  const b = new GeoBuilder();
+  for (let k = 0; k < 5; k++) b.add(new THREE.TorusGeometry(1.05, 0.5, 8, 16).rotateX(PI / 2), k % 2 ? '#1c1c1f' : '#2c2c31', { pos: [0, 0.5 + k * 0.6, 0] });
+  return b.build();
+}
+
+// Junkyard: yellow gantry crane for the crusher yard (visual, outside the play band). Beacon is the glow part.
+export function craneTower() {
+  const s = new GeoBuilder(), g = new GeoBuilder(), Y = '#e0a824', Yd = '#c99420';
+  for (const [x, z] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) s.add(box(0.5, 40, 0.5), Y, { pos: [x, 20, z] });
+  for (let y = 4; y < 40; y += 6) {
+    s.add(box(3.6, 0.35, 0.35), Yd, { pos: [0, y, -1.6] }); s.add(box(3.6, 0.35, 0.35), Yd, { pos: [0, y, 1.6] });
+    s.add(box(0.35, 0.35, 3.6), Yd, { pos: [-1.6, y, 0] }); s.add(box(0.35, 0.35, 3.6), Yd, { pos: [1.6, y, 0] });
+  }
+  s.add(box(1.1, 1.1, 40), Y, { pos: [0, 40.5, 16] });
+  s.add(box(2.4, 1.8, 6), '#3a3f4c', { pos: [0, 40.5, -4] });
+  s.add(box(2.2, 2.2, 2.6), '#ffd060', { pos: [1.6, 38.6, -2] });
+  s.add(cyl(0.06, 0.06, 18, 4), '#2a2a2a', { pos: [0, 31, 32] });
+  g.add(sph(0.45, 8, 6), '#ff3a2a', { pos: [0, 42.4, 0] });
+  g.add(box(1.4, 0.3, 0.3), '#ffe39a', { pos: [0, 40.5, 33.5] });
+  return { solid: s.build(), glow: g.build() };
+}
+
+// Junkyard / reactor: cooling tower shell (hyperboloid), about 52 m high.
+export function coolingTower() {
+  const pts = []; for (let k = 0; k <= 16; k++) { const y = (k / 16) * 52; pts.push(new THREE.Vector2(12 + 0.012 * (y - 26) ** 2, y)); }
+  const b = new GeoBuilder();
+  b.add(new THREE.LatheGeometry(pts, 24), (x, y) => lerpColor('#8b9199', '#c7ccd2', clamp01((y) / 52)), {});
+  return b.build();
+}
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+// Reactor: coolant tank, footprint radius 4.2, top 6.
+export function coolantTank() {
+  const b = new GeoBuilder();
+  b.add(cyl(4.1, 4.1, 5.1, 20), '#8a939e', { pos: [0, 2.55, 0] });
+  b.add(sph(4.15, 20, 8), '#7e8793', { pos: [0, 5.1, 0], scale: [1, 0.22, 1] });
+  for (const y of [1.2, 4.0]) b.add(new THREE.TorusGeometry(4.12, 0.12, 6, 20).rotateX(PI / 2), '#e0a020', { pos: [0, y, 0] });
+  return b.build();
+}
+
+// Reactor: control console, footprint 4.2 x 1.8, top 2.4. The screen is the glow part.
+export function consoleUnit() {
+  const s = new GeoBuilder(), g = new GeoBuilder();
+  s.add(box(4.2, 2.0, 1.8), '#3c434d', { pos: [0, 1.0, 0] });
+  s.add(box(3.8, 0.5, 0.9), '#1d2026', { pos: [0, 2.05, 0.3], rot: [-0.35, 0, 0] });
+  g.add(box(3.4, 0.14, 0.5), '#66ffd0', { pos: [0, 2.2, 0.3], rot: [-0.35, 0, 0] });
+  return { solid: s.build(), glow: g.build() };
+}
+
+// Orbital: docking pylon, radius 3.0, top 7. Glow is the ring light at the top.
+export function dockPylon() {
+  const s = new GeoBuilder(), g = new GeoBuilder();
+  s.add(cyl(2.9, 2.9, 6.4, 18), '#cfd8e6', { pos: [0, 3.2, 0] });
+  s.add(cyl(3.0, 3.0, 0.5, 18), '#4a5568', { pos: [0, 0.25, 0] });
+  s.add(cyl(2.5, 2.5, 0.3, 18), '#8fa0b8', { pos: [0, 6.5, 0] });
+  g.add(new THREE.TorusGeometry(2.95, 0.12, 6, 20).rotateX(PI / 2), '#5fd8ff', { pos: [0, 6.75, 0] });
+  return { solid: s.build(), glow: g.build() };
+}
+
+// Orbital: cargo crate, footprint 5.8 x 2.8, top 3.6.
+export function shuttleCrate() {
+  const s = new GeoBuilder(), g = new GeoBuilder();
+  s.add(box(5.8, 3.4, 2.8), '#e8edf5', { pos: [0, 1.7, 0] });
+  for (const z of [-1.0, 1.0]) s.add(box(5.9, 0.22, 0.2), '#7a8aa3', { pos: [0, 3.5, z] });
+  s.add(box(0.3, 3.4, 2.9), '#7a8aa3', { pos: [-2.6, 1.7, 0] });
+  s.add(box(0.3, 3.4, 2.9), '#7a8aa3', { pos: [2.6, 1.7, 0] });
+  g.add(box(4.6, 0.12, 0.12), '#5fd8ff', { pos: [0, 2.2, 1.42] });
+  return { solid: s.build(), glow: g.build() };
+}
+
+// Frozen Lake: ice crystal pillar, footprint radius 3.4, top 10. Core is the glow part.
+export function iceCrystal(seed = 1) {
+  const s = new GeoBuilder(), g = new GeoBuilder();
+  s.add(new THREE.CylinderGeometry(1.1, 3.4, 10, 7).translate(0, 5, 0), (x, y) => lerpColor('#9fdcf4', '#eafaff', y / 10 + 0.1 * noise2(x, y)), {});
+  for (let k = 0; k < 3; k++) {
+    const a = seed + k * 2.1;
+    s.add(new THREE.ConeGeometry(0.7, 3.2, 5), '#c9f0ff', { pos: [Math.cos(a) * 1.9, 1.6, Math.sin(a) * 1.9], rot: [0.12 * Math.sin(a), 0, 0.12 * Math.cos(a)] });
+  }
+  g.add(new THREE.CylinderGeometry(0.35, 0.35, 9, 6).translate(0, 4.6, 0), '#7fe9ff', {});
+  return { solid: s.build(), glow: g.build() };
+}
+
+// Frozen Lake: low ice boulder, radius 4.5, top 3.2.
+export function iceBoulder(seed = 1) {
+  const g = new THREE.IcosahedronGeometry(4.5, 1);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.92 + 0.08 * noise2(x * 0.5 + seed, z * 0.5 + y * 0.5); p.setXYZ(i, x * k, y * k * 0.72, z * k); }
+  g.computeVertexNormals();
+  const b = new GeoBuilder();
+  b.add(g, (x, y, z) => lerpColor('#c8ecfa', '#ffffff', 0.5 + 0.5 * noise2(x * 0.3 + seed, z * 0.3)), {});
+  return b.build();
+}
+
+// Pirate Cove: stacked crate, footprint 3.4 x 3.4, top 2.6.
+export function cargoCrate(seed = 1) {
+  const b = new GeoBuilder();
+  b.add(box(3.4, 2.4, 3.4), (x, y, z) => lerpColor('#9a6a3a', '#6e4a28', 0.3 + 0.5 * noise2(x + seed, z + y)), { pos: [0, 1.2, 0] });
+  for (const y of [0.6, 1.8]) b.add(box(3.5, 0.14, 3.5), '#3a2818', { pos: [0, y, 0] });
+  b.add(box(0.12, 2.5, 3.5), '#4a3220', { pos: [-1.7, 1.25, 0] });
+  return b.build();
+}
+
+// Pirate Cove: powder barrel, radius 1.2, top 1.8.
+export function powderBarrel() {
+  const b = new GeoBuilder();
+  b.add(cyl(1.1, 1.1, 1.6, 14), '#8a5a30', { pos: [0, 0.8, 0] });
+  for (const y of [0.3, 1.3]) b.add(new THREE.TorusGeometry(1.12, 0.07, 5, 14).rotateX(PI / 2), '#3a2a1c', { pos: [0, y, 0] });
+  b.add(cyl(0.8, 0.8, 0.12, 12), '#d8c8a0', { pos: [0, 1.66, 0] });
+  return b.build();
+}
+
+// Foundry (retrofit): steel column, radius 1.8, top 14.
+export function steelColumn() {
+  const b = new GeoBuilder();
+  b.add(cyl(1.8, 1.8, 0.6, 12), '#4a5160', { pos: [0, 0.3, 0] });
+  b.add(cyl(1.4, 1.55, 13.2, 12), (x, y) => lerpColor('#5d6676', '#9aa3b2', y / 14), { pos: [0, 7.2, 0] });
+  b.add(cyl(1.8, 1.8, 0.5, 12), '#4a5160', { pos: [0, 13.8, 0] });
+  return b.build();
+}
+
+// Foundry (retrofit): molten ladle, radius 2.8, top 2.2. Metal surface is the glow part.
+export function ladle() {
+  const s = new GeoBuilder(), g = new GeoBuilder();
+  s.add(cyl(2.6, 2.2, 1.9, 16), '#3a3f4a', { pos: [0, 0.95, 0] });
+  s.add(new THREE.TorusGeometry(2.7, 0.14, 6, 16).rotateX(PI / 2), '#8a8f9a', { pos: [0, 1.95, 0] });
+  g.add(cyl(2.35, 2.35, 0.08, 16), '#ff8a2a', { pos: [0, 1.9, 0] });
+  return { solid: s.build(), glow: g.build() };
+}
+
+// Set dressing (no collision): a planet for the orbital window, vertex-lit from its own noise.
+export function planetBall() {
+  const b = new GeoBuilder();
+  b.add(new THREE.SphereGeometry(1000, 56, 40), (x, y, z) => {
+    const l = Math.hypot(x, y, z) || 1, nx = x / l, ny = y / l, nz = z / l, n = 0.5 * noise2(nx * 3 + 4, nz * 3) + 0.5 * noise2(ny * 6, nx * 6 + nz);
+    return lerpColor(n > 0.55 ? '#d8e8f0' : '#2c6aa8', n > 0.45 ? '#3aa08a' : '#0c2a54', 0.4 + 0.6 * n);
+  }, {});
+  return b.build();
+}
+
+// Pirate Cove: a wrecked galleon on the beach (visual). Sails are two-sided planes.
+export function galleonWreck() {
+  const b = new GeoBuilder();
+  b.add(box(9, 5, 26), '#5a3a22', { pos: [0, 2.2, 0], rot: [0.05, 0.1, -0.12] });
+  b.add(box(9.4, 1.2, 26.4), '#3a2414', { pos: [0, 0.4, 0], rot: [0.05, 0.1, -0.12] });
+  b.add(cyl(0.3, 0.35, 15, 6), '#4a3020', { pos: [0, 8.8, -2], rot: [0.1, 0, 0.12] });
+  for (const [y, w] of [[13, 7], [9, 8.5]]) {
+    b.add(new THREE.PlaneGeometry(w, 4.2), '#e8dcc0', { pos: [0, y, -2.4], rot: [0, 0, 0.1] });
+    b.add(new THREE.PlaneGeometry(w, 4.2).rotateY(PI), '#e8dcc0', { pos: [0, y, -2.4], rot: [0, 0, 0.1] });
+  }
+  return b.build();
+}

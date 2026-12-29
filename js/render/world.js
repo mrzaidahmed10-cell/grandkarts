@@ -539,6 +539,18 @@ export function buildWorld(track, { quality = 'high', renderer = null, tod = 'de
     heightRaw: heightAtRaw,
   };
   T.scenery(ctx);
+  // arena cover (track.def.obstacles): the theme builds matching props; plain blocks are the fallback
+  const cover = track.def?.obstacles || [];
+  if (T.obstacles) T.obstacles(ctx, cover);
+  else if (cover.length) {
+    const cm = new THREE.MeshStandardMaterial({ color: '#6a6f7a', roughness: 0.8 });
+    for (const o of cover) {
+      const top = o.top ?? 3, g = o.type === 'circle' ? new THREE.CylinderGeometry(o.r, o.r, top, 16) : new THREE.BoxGeometry(o.w, top, o.d);
+      const mesh = new THREE.Mesh(g.translate(0, top / 2, 0), cm);
+      mesh.position.set(o.x, heightAt(o.x, o.z), o.z); if (o.type === 'box') mesh.rotation.y = o.h; mesh.castShadow = true;
+      group.add(mesh);
+    }
+  }
 
   // ---- weather
   let weather = null;
